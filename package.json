@@ -1,0 +1,19 @@
+{
+  "name": "com.silverechogames.forsaken-world-editor",
+  "version": "0.1.0",
+  "displayName": "Angelica 2.x Editor",
+  "description": "Tools for inspecting and importing Forsaken World game data.",
+  "unity": "6000.0",
+  "author": {
+    "name": "Silver Echo Games"
+  },
+  "unityRelease": "60f1",
+  "dependencies": {
+    "com.unity.formats.fbx": "5.1.7",
+    "com.unity.render-pipelines.universal": "17.0.4",
+    "com.unity.ugui": "2.0.0"
+  },
+  "testables": [
+    "com.silverechogames.forsaken-world-editor"
+  ]
+}

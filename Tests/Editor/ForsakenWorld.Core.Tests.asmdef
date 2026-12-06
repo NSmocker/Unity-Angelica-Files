@@ -1,0 +1,14 @@
+{
+  "name": "ForsakenWorld.Core.Tests",
+  "rootNamespace": "SilverEcho.ForsakenWorld.Tests",
+  "references": [
+    "ForsakenWorld.Core",
+    "ForsakenWorld.Editor"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ]
+}
