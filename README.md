@@ -11,3 +11,7 @@
 ## Як працювати з ШІ
 
 Дивись `ai-workflow.md` та `ai-prompts.md`.
+
+## Also try
+
+Also try this plugin for the Godot engine. It is more advanced and even has a local server: https://github.com/SplizzerOriginal/Godot_Forsaken_World_Editor
