@@ -347,6 +347,7 @@ namespace SilverEcho.ForsakenWorld.Editor
                 }
                 else
                 {
+                    var isTerrain = selectedFile.Extension == "trn2";
                     using (new EditorGUILayout.HorizontalScope())
                     {
                         EditorGUILayout.LabelField(
@@ -354,15 +355,17 @@ namespace SilverEcho.ForsakenWorld.Editor
                                 ? selectedFile.RelativePath
                                 : selectedFile.DisplayRelativePath,
                             EditorStyles.boldLabel);
-                        if (GUILayout.Button("Reveal", GUILayout.Width(70)))
+                        if (!isTerrain && GUILayout.Button("Reveal", GUILayout.Width(70)))
                             EditorUtility.RevealInFinder(selectedFile.FullPath);
                     }
 
-                    using (new EditorGUI.DisabledScope(
-                        !CanImportSelectedFile()))
+                    if (!isTerrain)
                     {
-                        if (GUILayout.Button("Import selected asset"))
-                            ImportSelectedAsset();
+                        using (new EditorGUI.DisabledScope(!CanImportSelectedFile()))
+                        {
+                            if (GUILayout.Button("Import selected asset"))
+                                ImportSelectedAsset();
+                        }
                     }
 
                     using (new EditorGUI.DisabledScope(
@@ -395,67 +398,8 @@ namespace SilverEcho.ForsakenWorld.Editor
                             InstantiateSelectedWorld();
                     }
 
-                    using (new EditorGUI.DisabledScope(
-                        selectedFile == null ||
-                        selectedFile.Extension != "bmd" ||
-                        selectedBuilding == null ||
-                        selectedAssembledBuilding == null))
-                    {
-                        if (GUILayout.Button("Import building (.bmd)"))
-                            ImportSelectedBuilding(native: true);
-                        using (new EditorGUI.DisabledScope(selectedAssembledBuilding == null ||
-                            selectedAssembledBuilding.CollideOnly || selectedAssembledBuilding.Surfaces.Length == 0))
-                        {
-                            if (GUILayout.Button("Import building Prefab"))
-                                ImportSelectedBuilding(native: false);
-                        }
-                    }
-
-                    using (new EditorGUI.DisabledScope(
-                        selectedAssembledModel == null ||
-                        !selectedAssembledModel.IsValid ||
-                        selectedAssembledModel.Animations.Count == 0))
-                    {
-                        if (GUILayout.Button("Import assembled AnimationClips"))
-                            ImportAssembledAnimationClips();
-                    }
-
-                    using (new EditorGUI.DisabledScope(
-                        selectedAssembledModel == null ||
-                        !selectedAssembledModel.IsValid ||
-                        !HasAssembledMaterials(selectedAssembledModel)))
-                    {
-                        if (GUILayout.Button("Import assembled URP materials + textures"))
-                            ImportAssembledMaterials();
-                    }
-
-                    using (new EditorGUI.DisabledScope(
-                        selectedAssembledModel == null ||
-                        !selectedAssembledModel.IsValid))
-                    {
-                        if (GUILayout.Button("Import assembled model Prefab (mesh + clips)"))
-                            ImportAssembledModelPrefab();
-                    }
-
-                    using (new EditorGUI.DisabledScope(
-                        selectedAssembledModel == null ||
-                        !selectedAssembledModel.IsValid))
-                    {
-                        if (GUILayout.Button("Instantiate assembled model in scene"))
-                            InstantiateAssembledModelInScene(withAnimation: false);
-                    }
-
-                    using (new EditorGUI.DisabledScope(
-                        selectedAssembledModel == null ||
-                        !selectedAssembledModel.IsValid ||
-                        selectedAssembledModel.Animations.Count == 0))
-                    {
-                        previewAnimationClipIndex = EditorGUILayout.IntField(
-                            "Preview clip index",
-                            previewAnimationClipIndex);
-                        if (GUILayout.Button("Instantiate model + play AnimationClip"))
-                            InstantiateAssembledModelInScene(withAnimation: true);
-                    }
+                    if (!isTerrain)
+                        DrawBuildingAndModelActions();
 
                     if (selectedGfx != null)
                         DrawGfxDetails(selectedGfx);
@@ -497,6 +441,71 @@ namespace SilverEcho.ForsakenWorld.Editor
 
                 EditorGUILayout.EndScrollView();
             }
+        }
+
+        private void DrawBuildingAndModelActions()
+        {
+        using (new EditorGUI.DisabledScope(
+            selectedFile == null ||
+            selectedFile.Extension != "bmd" ||
+            selectedBuilding == null ||
+            selectedAssembledBuilding == null))
+        {
+            if (GUILayout.Button("Import building (.bmd)"))
+                ImportSelectedBuilding(native: true);
+            using (new EditorGUI.DisabledScope(selectedAssembledBuilding == null ||
+                selectedAssembledBuilding.CollideOnly || selectedAssembledBuilding.Surfaces.Length == 0))
+            {
+                if (GUILayout.Button("Import building Prefab"))
+                    ImportSelectedBuilding(native: false);
+            }
+        }
+
+        using (new EditorGUI.DisabledScope(
+            selectedAssembledModel == null ||
+            !selectedAssembledModel.IsValid ||
+            selectedAssembledModel.Animations.Count == 0))
+        {
+            if (GUILayout.Button("Import assembled AnimationClips"))
+                ImportAssembledAnimationClips();
+        }
+
+        using (new EditorGUI.DisabledScope(
+            selectedAssembledModel == null ||
+            !selectedAssembledModel.IsValid ||
+            !HasAssembledMaterials(selectedAssembledModel)))
+        {
+            if (GUILayout.Button("Import assembled URP materials + textures"))
+                ImportAssembledMaterials();
+        }
+
+        using (new EditorGUI.DisabledScope(
+            selectedAssembledModel == null ||
+            !selectedAssembledModel.IsValid))
+        {
+            if (GUILayout.Button("Import assembled model Prefab (mesh + clips)"))
+                ImportAssembledModelPrefab();
+        }
+
+        using (new EditorGUI.DisabledScope(
+            selectedAssembledModel == null ||
+            !selectedAssembledModel.IsValid))
+        {
+            if (GUILayout.Button("Instantiate assembled model in scene"))
+                InstantiateAssembledModelInScene(withAnimation: false);
+        }
+
+        using (new EditorGUI.DisabledScope(
+            selectedAssembledModel == null ||
+            !selectedAssembledModel.IsValid ||
+            selectedAssembledModel.Animations.Count == 0))
+        {
+            previewAnimationClipIndex = EditorGUILayout.IntField(
+                "Preview clip index",
+                previewAnimationClipIndex);
+            if (GUILayout.Button("Instantiate model + play AnimationClip"))
+                InstantiateAssembledModelInScene(withAnimation: true);
+        }
         }
 
         private void DrawGfxDetails(GfxDocument document)
