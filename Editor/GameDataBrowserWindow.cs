@@ -387,6 +387,8 @@ namespace SilverEcho.ForsakenWorld.Editor
                             ImportSelectedMap();
                         if (GUILayout.Button("Instantiate map in scene"))
                             InstantiateSelectedMap();
+                        if (isTerrain && GUILayout.Button("Import only world"))
+                            ImportMapSelection(instantiate: false, worldOnly: true);
                     }
 
                     using (new EditorGUI.DisabledScope(
@@ -1810,12 +1812,13 @@ namespace SilverEcho.ForsakenWorld.Editor
                 }, owner: this);
         }
 
-        private void ImportMapSelection(bool instantiate)
+        private void ImportMapSelection(bool instantiate, bool worldOnly = false)
         {
             SelectTerrainSectors((mapFile, mapIndex, decoder, options) =>
             {
-                var result = MapAssetImporter.Import(
-                    mapFile, mapIndex, decoder, showProgress: true, options: options);
+                var result = worldOnly
+                    ? MapAssetImporter.ImportWorld(mapFile, mapIndex, decoder, options)
+                    : MapAssetImporter.Import(mapFile, mapIndex, decoder, showProgress: true, options: options);
                 if (result.SectorPrefabPaths.Count == 0)
                     throw new IOException("Map sector prefabs were not created.");
                 if (instantiate)
@@ -1826,8 +1829,9 @@ namespace SilverEcho.ForsakenWorld.Editor
                 }
                 else
                     Selection.activeObject = AssetDatabase.LoadMainAssetAtPath(
-                        MapAssetImporter.GetOutputFolder(mapFile.RelativePath) + "/Sectors");
-                status = (instantiate ? "Instantiated map sectors " : "Imported map sectors ") +
+                        Path.GetDirectoryName(result.SectorPrefabPaths[0]).Replace('\\', '/'));
+                status = (worldOnly ? "Imported world sectors " :
+                    instantiate ? "Instantiated map sectors " : "Imported map sectors ") +
                     result.SectorPrefabPaths.Count +
                     " (terrain areas=" + result.TerrainAreas +
                     ", sector prefabs=" + result.SectorPrefabPaths.Count +

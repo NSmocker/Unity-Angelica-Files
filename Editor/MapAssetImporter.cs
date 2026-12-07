@@ -182,8 +182,17 @@ namespace SilverEcho.ForsakenWorld.Editor
                 return ImportCore(trn2File, index, decoder, showProgress, includeTerrain, options);
         }
 
+        public static Result ImportWorld(GameDataFile trn2File, GameDataIndex index,
+            GfxTextDecoder decoder, MapImportOptions options, bool showProgress = true)
+        {
+            using (new GameDataImportSession("World " + trn2File?.RelativePath))
+                return ImportCore(trn2File, index, decoder, showProgress, includeTerrain: false,
+                    options: options, worldOnly: true);
+        }
+
         private static Result ImportCore(GameDataFile trn2File, GameDataIndex index,
-            GfxTextDecoder decoder, bool showProgress, bool includeTerrain, MapImportOptions options)
+            GfxTextDecoder decoder, bool showProgress, bool includeTerrain, MapImportOptions options,
+            bool worldOnly = false)
         {
             if (trn2File == null || index == null)
                 throw new ArgumentNullException();
@@ -200,6 +209,8 @@ namespace SilverEcho.ForsakenWorld.Editor
 
             var mapName = trn2File.Name;
             var folder = GetOutputFolder(trn2File.RelativePath);
+            if (worldOnly)
+                folder += "/World";
             EnsureFolder(folder);
             GameObject root = null;
             try
@@ -248,7 +259,7 @@ namespace SilverEcho.ForsakenWorld.Editor
 
                 Progress(showProgress, "Buildings", 0.5f);
                 var litModels = new LitModelBatch();
-                if (includeTerrain)
+                if (includeTerrain || worldOnly)
                 {
                     PlaceBuildings(trn2File, index, decoder, root, world, result, showProgress, sectors, folder, litModels);
                     result.LitModelsReady = litModels.Ready;
@@ -272,7 +283,7 @@ namespace SilverEcho.ForsakenWorld.Editor
                     result.Sounds = PlaceSounds(world.Document.Sounds, sounds, index, folder, result, sectors);
                     Progress(showProgress, "Grass", 0.9f);
                     var grassTerrain = sectors?.Terrain;
-                    if (grassTerrain == null && includeTerrain)
+                    if (grassTerrain == null && (includeTerrain || worldOnly))
                         grassTerrain = new TerrainParser(decoder).Parse(
                             File.ReadAllBytes(trn2File.FullPath), trn2File.RelativePath);
                     result.GrassBlades = PlaceGrass(
@@ -286,20 +297,21 @@ namespace SilverEcho.ForsakenWorld.Editor
 
                 Progress(showProgress, "Saving sector Prefabs", 0.95f);
                 var combinedPath = folder + "/" + Sanitize(mapName) + ".prefab";
-                if (AssetDatabase.LoadAssetAtPath<GameObject>(combinedPath) != null)
+                if (!worldOnly && AssetDatabase.LoadAssetAtPath<GameObject>(combinedPath) != null)
                     AssetDatabase.DeleteAsset(combinedPath);
                 result.PrefabPath = string.Empty;
                 using (new GameDataAssetBatch())
                 using (new GameDataPrefabAssets(root, folder + "/Effects"))
                 {
-                    if (!includeTerrain)
+                    if (!includeTerrain && !worldOnly)
                         result.Warnings.Add("Map sectors were not written because terrain was not imported.");
                     else
                     {
                         var terrainDocument = sectors?.Terrain ?? new TerrainParser(decoder).Parse(
                             File.ReadAllBytes(trn2File.FullPath), trn2File.RelativePath);
                         result.SectorPrefabPaths.AddRange(MapSectorPrefabExporter.Export(root, terrainDocument,
-                            folder, options?.SelectedSectorIndices, showProgress, out result.EnvironmentPrefabPath));
+                            folder, options?.SelectedSectorIndices, showProgress, out result.EnvironmentPrefabPath,
+                            includeTerrain));
                     }
                 }
                 GameDataImportSession.SaveAssets();

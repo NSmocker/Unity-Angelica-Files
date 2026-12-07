@@ -13,7 +13,8 @@ namespace SilverEcho.ForsakenWorld.Editor
     public static class MapSectorPrefabExporter
     {
         public static List<string> Export(GameObject map, TerrainDocument terrain, string folder,
-            IReadOnlyCollection<int> selection, bool showProgress, out string environmentPath)
+            IReadOnlyCollection<int> selection, bool showProgress, out string environmentPath,
+            bool includeTerrain = true)
         {
             environmentPath = string.Empty;
             var roots = new SortedDictionary<int, GameObject>();
@@ -22,16 +23,17 @@ namespace SilverEcho.ForsakenWorld.Editor
             GameObject environment = null;
             try
             {
-                var sourceTerrain = map.transform.Find("Terrain");
-                if (sourceTerrain == null) return paths;
+                var sourceTerrain = includeTerrain ? map.transform.Find("Terrain") : null;
+                if (includeTerrain && sourceTerrain == null) return paths;
                 for (int s = 0; s < terrain.Subs.Length; s++)
                 {
                     if (selection != null && !selection.Contains(s)) continue;
-                    var sub = sourceTerrain.Find(terrain.Subs[s].Name);
-                    if (sub == null) continue;
+                    var sub = sourceTerrain?.Find(terrain.Subs[s].Name);
+                    if (includeTerrain && sub == null) continue;
                     var root = new GameObject("Sector_" + s.ToString("D4"));
                     roots.Add(s, root);
-                    Copy(sub, Group(root.transform, "Terrain"));
+                    if (sub != null)
+                        Copy(sub, Group(root.transform, "Terrain"));
                     var info = map.GetComponent<MapSourceInfo>();
                     if (info != null) EditorUtility.CopySerialized(info, root.AddComponent<MapSourceInfo>());
                 }

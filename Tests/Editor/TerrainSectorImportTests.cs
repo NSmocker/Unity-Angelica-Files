@@ -253,8 +253,9 @@ namespace SilverEcho.ForsakenWorld.Tests
             Assert.IsFalse(AssetDatabase.IsValidFolder(TerrainAssetImporter.GetOutputFolder(mapFile.RelativePath)));
         }
 
-        [Test]
-        public void SectorImportSkipsBuildingsOutsideTheSelectionAndKeepsBorderOverlap()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void SectorImportSkipsBuildingsOutsideTheSelectionAndKeepsBorderOverlap(bool worldOnly)
         {
             string mapName = mapFile.Name;
             string insideRel = "litmodels/" + mapName + "/inside.bmd";
@@ -272,8 +273,24 @@ namespace SilverEcho.ForsakenWorld.Tests
             string outsideFolder = BuildingAssetImporter.GetOutputFolder(outsideRel);
             try
             {
-                var result = ImportMap(0);
                 string mapFolder = MapAssetImporter.GetOutputFolder(mapFile.RelativePath);
+                var result = worldOnly
+                    ? MapAssetImporter.ImportWorld(mapFile, index, decoder,
+                        new MapImportOptions { SelectedSectorIndices = new List<int> { 0 } }, showProgress: false)
+                    : ImportMap(0);
+                if (worldOnly)
+                {
+                    Assert.IsEmpty(result.TerrainPrefabPath);
+                    Assert.AreEqual(0, result.TerrainAreas);
+                    Assert.IsFalse(AssetDatabase.IsValidFolder(TerrainAssetImporter.GetOutputFolder(mapFile.RelativePath)));
+                    Assert.IsFalse(AssetDatabase.IsValidFolder(mapFolder + "/Sectors"));
+                    mapFolder += "/World";
+                    Assert.AreEqual(mapFolder + "/Sectors/Sector_0000.prefab", result.SectorPrefabPaths.Single());
+                    var sector = AssetDatabase.LoadAssetAtPath<GameObject>(result.SectorPrefabPaths.Single());
+                    Assert.IsNull(sector.transform.Find("Terrain"));
+                    Assert.IsNull(sector.GetComponentInChildren<Terrain>(true));
+                    Assert.IsNotNull(sector.transform.Find("Buildings/Main/inside"));
+                }
                 Assert.AreEqual(1, result.Buildings, string.Join("\n", result.Warnings));
                 Assert.AreEqual(1, result.SkippedOutsideSectors);
                 Assert.IsTrue(result.Warnings.Any(w => w.Contains("outside the selected sectors")));
