@@ -25,6 +25,8 @@ namespace SilverEcho.ForsakenWorld.Editor
 
         private static readonly HashSet<string> TextureExtensions = new HashSet<string>
             { "dds", "bmp", "tga", "png", "jpg", "jpeg" };
+        private static readonly HashSet<string> HiddenFileExtensions = new HashSet<string>
+            { "dat", "ecbsd", "t2bk", "t2mk", "t2lm" };
         private UnityEngine.Object selectedNativeAsset;
         private readonly Dictionary<string, int> folderFileLimits = new Dictionary<string, int>();
 
@@ -910,11 +912,21 @@ namespace SilverEcho.ForsakenWorld.Editor
             }
 
             var filter = Extensions[Mathf.Clamp(selectedFileType, 0, Extensions.Length - 1)];
-            visibleFiles = filter == "@textures"
-                ? index.Search(searchText).Where(f => TextureExtensions.Contains(f.Extension)).ToArray()
-                : filter == "@audio"
-                    ? index.Search(searchText).Where(f => AssembledAudioImporter.IsSupportedExtension("." + f.Extension)).ToArray()
-                    : index.Search(searchText, filter);
+            switch (filter)
+            {
+                case "":
+                    visibleFiles = index.Search(searchText).Where(f => !HiddenFileExtensions.Contains(f.Extension)).ToArray();
+                    break;
+                case "@textures":
+                    visibleFiles = index.Search(searchText).Where(f => TextureExtensions.Contains(f.Extension)).ToArray();
+                    break;
+                case "@audio":
+                    visibleFiles = index.Search(searchText).Where(f => AssembledAudioImporter.IsSupportedExtension("." + f.Extension)).ToArray();
+                    break;
+                default:
+                    visibleFiles = index.Search(searchText, filter);
+                    break;
+            }
             RebuildFolderTree();
             pageIndex = 0;
             RefreshPagination();
