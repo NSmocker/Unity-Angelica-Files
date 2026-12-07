@@ -27,3 +27,6 @@ MemoryCaptures/
 # OS
 .DS_Store
 Thumbs.db
+
+# Source
+Source.MD

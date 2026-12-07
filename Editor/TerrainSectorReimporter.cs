@@ -96,11 +96,13 @@ namespace SilverEcho.ForsakenWorld.Editor
             var masks = parser.ReadMasks(File.ReadAllBytes(maskFile.FullPath), maskFile.RelativePath);
             var warnings = new List<string>();
             string output = mapFolder + "/terrains/" + Sanitize(sub.Name);
+            var layerBindings = new Dictionary<string, Texture2D>();
             var built = UnityTerrainSectorBuilder.Build(
                 document, sector, blocks, masks,
                 texture => Texture(document, texture, source, warnings),
                 texture => TextureFlip(document, texture, source),
-                shader, output, warnings, out _, out _);
+                shader, output, layerBindings, warnings, out _, out _);
+            TerrainAssetImporter.RepairLayerBindings(layerBindings);
             foreach (string warning in warnings)
                 Debug.LogWarning(sub.Name + ": " + warning);
             if (built == null)

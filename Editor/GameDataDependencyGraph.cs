@@ -70,7 +70,7 @@ namespace SilverEcho.ForsakenWorld.Editor
             if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("File is outside the scanned game data root: " + path);
             if (!File.Exists(full)) throw new FileNotFoundException("Game data file is missing: " + path);
-            for (var current = full; current.Length >= root.Length; current = Path.GetDirectoryName(current))
+            for (var current = full; current != null && current.Length >= root.Length; current = Path.GetDirectoryName(current))
                 if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
                     throw new InvalidDataException("Symbolic links are not game data dependencies: " + path);
             var relative = full.Substring(root.Length).Replace('\\', '/');

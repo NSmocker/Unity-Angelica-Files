@@ -56,13 +56,40 @@ namespace SilverEcho.ForsakenWorld.Editor
         public static Result Import(GameDataFile file, GameDataIndex index, GfxTextDecoder decoder,
             bool showProgress = true, IReadOnlyCollection<int> selectedSectorIndices = null)
         {
+            var layerBindings = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
+            Result result;
             using (new GameDataImportSession())
             using (GameDataImportSession.Stage("Terrain"))
-                return ImportCore(file, index, decoder, showProgress, selectedSectorIndices);
+                result = ImportCore(file, index, decoder, showProgress, selectedSectorIndices, layerBindings);
+            // A mid-import asset reload can discard dirty TerrainLayer assignments while
+            // the batch is open. The texture is known here, so rebind empty layers now
+            // that the batch has been flushed.
+            RepairLayerBindings(layerBindings);
+            return result;
+        }
+
+        internal static void RepairLayerBindings(Dictionary<string, Texture2D> layerBindings)
+        {
+            int repaired = 0;
+            foreach (var pair in layerBindings)
+            {
+                if (pair.Value == null) continue;
+                var layer = AssetDatabase.LoadAssetAtPath<UnityEngine.TerrainLayer>(pair.Key);
+                if (layer == null || layer.diffuseTexture != null) continue;
+                layer.diffuseTexture = pair.Value;
+                EditorUtility.SetDirty(layer);
+                repaired++;
+            }
+
+            if (repaired == 0) return;
+            AssetDatabase.SaveAssets();
+            Debug.LogWarning("Rebound " + repaired +
+                " terrain layers that were saved without a ground texture.");
         }
 
         private static Result ImportCore(GameDataFile file, GameDataIndex index, GfxTextDecoder decoder,
-            bool showProgress, IReadOnlyCollection<int> selectedSectorIndices)
+            bool showProgress, IReadOnlyCollection<int> selectedSectorIndices,
+            Dictionary<string, Texture2D> layerBindings)
         {
             if (file == null || index == null) throw new ArgumentNullException();
             var parser = new TerrainParser(decoder);
@@ -150,8 +177,8 @@ namespace SilverEcho.ForsakenWorld.Editor
 
                     var sectorObject = UnityTerrainSectorBuilder.Build(
                         t, s, blocks, masks, index => GroundTexture(index).Texture, index => GroundTexture(index).FlipV,
-                        shader, GetSectorFolder(file.RelativePath, t.Subs[s].Name), result.Warnings,
-                        out int visible, out int hidden);
+                        shader, GetSectorFolder(file.RelativePath, t.Subs[s].Name), layerBindings,
+                        result.Warnings, out int visible, out int hidden);
                     result.Areas += visible;
                     result.HiddenAreas += hidden;
                     if (sectorObject == null)
@@ -255,8 +282,8 @@ namespace SilverEcho.ForsakenWorld.Editor
         internal static GameDataFile ResolveTexture(GameDataIndex index, string map, string texture)
         {
             // Keep an enclosing client's textures ahead of similarly named assets in another client.
-            string normalized = map.Replace('\\', '/'); int maps = normalized.IndexOf("/maps/", StringComparison.OrdinalIgnoreCase);
-            if (maps >= 0 && index.TryResolve(normalized.Substring(0, maps + 1) + texture, out var local, out _)) return local;
+            string probe = "/" + map.Replace('\\', '/'); int maps = probe.IndexOf("/maps/", StringComparison.OrdinalIgnoreCase);
+            if (maps >= 0 && index.TryResolve(probe.Substring(1, maps) + texture, out var local, out _)) return local;
             return index.TryResolve(texture, out var file, out _, true) ? file : null;
         }
         private static GameDataFile ResolveRequired(GameDataIndex index, string path)

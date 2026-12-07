@@ -7,12 +7,15 @@ using UnityTerrainLayer = UnityEngine.TerrainLayer;
 namespace SilverEcho.ForsakenWorld.Editor
 {
     /// <summary>
-    /// One Unity Terrain per sub-terrain. Layer tiles repeat in world XZ the way Loader B
-    /// scales projected coordinates, and overlay masks become normalized alphamap weights.
+    /// One Unity Terrain per mask area inside each sub-terrain. HDRP/TerrainLit blends at most
+    /// eight layers per Terrain, and the client never puts more than eight layers in one mask
+    /// area, so each area keeps its own layer list. Layer tiles repeat in world XZ the way
+    /// Loader B scales projected coordinates, and overlay masks become normalized alphamap weights.
     /// </summary>
     internal static class UnityTerrainSectorBuilder
     {
         private static readonly int[] HeightResolutions = { 33, 65, 129, 257, 513, 1025, 2049, 4097 };
+        internal const int MaxLayersPerTerrain = 8;
 
         internal static Shader FindShader() =>
             AngelicaRenderPipeline.Find(
@@ -62,7 +65,8 @@ namespace SilverEcho.ForsakenWorld.Editor
         internal static GameObject Build(
             TerrainDocument terrain, int sector, Dictionary<long, TerrainBlock> blocks, TerrainMasks masks,
             Func<int, Texture2D> groundTexture, Func<int, bool> flipTextureV, Shader shader,
-            string sectorFolder, List<string> warnings, out int visibleAreas, out int hiddenAreas)
+            string sectorFolder, Dictionary<string, Texture2D> layerBindings, List<string> warnings,
+            out int visibleAreas, out int hiddenAreas)
         {
             visibleAreas = 0;
             hiddenAreas = 0;
@@ -70,6 +74,7 @@ namespace SilverEcho.ForsakenWorld.Editor
             int sectorRow = sector / terrain.SubColumns;
             int sectorColumn = sector % terrain.SubColumns;
             float sectorSize = terrain.SubGrid * terrain.GridSize;
+            float areaSize = sectorSize / areasPerSide;
             float originX = -terrain.Width * 0.5f + sectorColumn * sectorSize;
             float originZ = terrain.Length * 0.5f - (sectorRow + 1) * sectorSize;
             var sub = terrain.Subs[sector];
@@ -107,38 +112,32 @@ namespace SilverEcho.ForsakenWorld.Editor
                 for (int x = 0; x < resolution; x++)
                     heights[z, x] = Mathf.Clamp01((sampled[z, x] - minHeight) / range);
 
-            var slots = CollectLayers(masks);
-            int maskSize = MaxMaskSize(masks, slots);
-            int alphaResolution = AlphamapResolution(Math.Max(1, areasPerSide * maskSize));
-            var alphamaps = BuildAlphamaps(terrain, sectorRow, sectorColumn, masks, slots, alphaResolution);
             bool[,] holes = BuildHoles(terrain, blocks, sectorRow, sectorColumn, resolution, out visibleAreas, out hiddenAreas);
             if (visibleAreas == 0)
                 return null;
 
+            int areaCells = (resolution - 1) / areasPerSide;
+            int areaResolution = areaCells + 1;
+            if ((resolution - 1) % areasPerSide != 0 || Array.IndexOf(HeightResolutions, areaResolution) < 0)
+            {
+                warnings.Add(sub.Name + ": cannot split a " + resolution + " heightmap into " + areasPerSide + " areas.");
+                return null;
+            }
+
             AngelicaAssetFolders.Ensure(sectorFolder);
             DeleteObsoleteAreaAssets(sectorFolder);
-            var data = LoadOrCreate<TerrainData>(sectorFolder + "/Terrain.asset");
-            data.heightmapResolution = resolution;
-            resolution = data.heightmapResolution;
-            if (heights.GetLength(0) != resolution)
-                heights = Resample(heights, resolution);
-            data.size = new Vector3(sectorSize, range, sectorSize);
-            data.terrainLayers = SaveLayers(sectorFolder, terrain, masks, slots, groundTexture, flipTextureV,
-                originX, originZ, sectorSize, warnings);
-            data.alphamapResolution = alphaResolution;
-            if (alphamaps.GetLength(0) != data.alphamapResolution)
-                alphamaps = ResampleAlphamaps(alphamaps, data.alphamapResolution);
-            if (data.alphamapLayers == slots.Count)
-                data.SetAlphamaps(0, 0, alphamaps);
-            else
-                warnings.Add(sub.Name + ": Unity accepted " + data.alphamapLayers +
-                    " terrain layers, source uses " + slots.Count + ".");
-            if (holes.GetLength(0) != resolution - 1)
-                holes = ResampleHoles(holes, resolution - 1);
-            data.SetHoles(0, 0, holes);
-            data.SetHeights(0, 0, heights);
-            EditorUtility.SetDirty(data);
+            DeleteAssetIfExists(sectorFolder + "/Terrain.asset");
 
+            var areaLayers = new List<int>[areasPerSide * areasPerSide];
+            var sectorLayers = new SortedSet<int>();
+            for (int area = 0; area < areaLayers.Length; area++)
+            {
+                areaLayers[area] = AreaLayerIndices(masks, area);
+                foreach (int layer in areaLayers[area]) sectorLayers.Add(layer);
+            }
+
+            var layerAssets = SaveLayers(sectorFolder, terrain, masks, sectorLayers, groundTexture, flipTextureV,
+                originX, originZ, sectorSize, layerBindings, warnings);
             var material = AssetDatabase.LoadAssetAtPath<Material>(sectorFolder + "/Terrain.mat");
             if (material == null)
             {
@@ -152,34 +151,82 @@ namespace SilverEcho.ForsakenWorld.Editor
                 material.shader = shader;
             if (material != null)
                 EditorUtility.SetDirty(material);
+
+            var sectorObject = new GameObject(sub.Name);
+            sectorObject.transform.position = new Vector3(originX, minHeight, originZ);
+            for (int areaRow = 0; areaRow < areasPerSide; areaRow++)
+                for (int areaColumn = 0; areaColumn < areasPerSide; areaColumn++)
+                {
+                    int area = areaRow * areasPerSide + areaColumn;
+                    int z0 = (areasPerSide - 1 - areaRow) * areaCells;
+                    int x0 = areaColumn * areaCells;
+                    var areaHoles = new bool[areaCells, areaCells];
+                    bool visible = false;
+                    for (int y = 0; y < areaCells; y++)
+                        for (int x = 0; x < areaCells; x++)
+                        {
+                            areaHoles[y, x] = holes[z0 + y, x0 + x];
+                            if (areaHoles[y, x]) visible = true;
+                        }
+
+                    if (!visible)
+                        continue;
+
+                    var areaHeights = new float[areaResolution, areaResolution];
+                    for (int z = 0; z < areaResolution; z++)
+                        for (int x = 0; x < areaResolution; x++)
+                            areaHeights[z, x] = heights[z0 + z, x0 + x];
+
+                    var channels = ChannelIndices(areaLayers[area], sub.Name, areaRow, areaColumn, warnings);
+                    var alphamaps = BuildAreaAlphamaps(masks, area, areasPerSide, channels, out int alphaResolution);
+                    var layersForArea = channels.ConvertAll(index => layerAssets[index]).ToArray();
+
+                    string name = "Area_" + areaRow.ToString("D2") + "_" + areaColumn.ToString("D2");
+                    var data = CreateTerrainData(sectorFolder + "/" + name + ".asset");
+                    data.heightmapResolution = areaResolution;
+                    data.size = new Vector3(areaSize, range, areaSize);
+                    data.terrainLayers = layersForArea;
+                    data.alphamapResolution = alphaResolution;
+                    data.SetAlphamaps(0, 0, alphamaps);
+                    ApplyHoles(data, areaHoles, sub.Name + " " + name);
+                    data.SetHeights(0, 0, areaHeights);
+                    EditorUtility.SetDirty(data);
+
+                    var areaObject = new GameObject(name);
+                    areaObject.transform.SetParent(sectorObject.transform, false);
+                    areaObject.transform.localPosition = new Vector3(areaColumn * areaSize, 0f, (areasPerSide - 1 - areaRow) * areaSize);
+                    var component = areaObject.AddComponent<Terrain>();
+                    component.terrainData = data;
+                    component.materialTemplate = shader != null ? material : null;
+                    areaObject.AddComponent<TerrainCollider>().terrainData = data;
+                }
+
             // CreateAsset persists an empty TerrainData shell. Heights, holes, alphamaps and
             // layer tiles live only in memory until a save, so a crash before the caller's
-            // final SaveAssets leaves every sector flat.
+            // final SaveAssets leaves every area flat.
             if (!GameDataAssetBatch.IsActive)
                 AssetDatabase.SaveAssets();
-            var terrainObject = new GameObject(sub.Name);
-            terrainObject.transform.position = new Vector3(originX, minHeight, originZ);
-            var component = terrainObject.AddComponent<Terrain>();
-            component.terrainData = data;
-            component.materialTemplate = shader != null ? material : null;
-            terrainObject.AddComponent<TerrainCollider>().terrainData = data;
-            return terrainObject;
+            return sectorObject;
         }
 
-        private static List<int> CollectLayers(TerrainMasks masks)
+        // Layers used by one mask area, in overlay order. Base layer first.
+        private static List<int> AreaLayerIndices(TerrainMasks masks, int area)
         {
-            var slots = new List<int>();
-            int areas = masks?.Areas?.Length ?? 0;
-            for (int area = 0; area < areas; area++)
-            {
-                var entries = Entries(masks, area);
-                for (int i = 0; i < entries.Length; i++)
-                    if (!slots.Contains(entries[i].LayerIndex))
-                        slots.Add(entries[i].LayerIndex);
-            }
+            var result = new List<int>();
+            foreach (var entry in Entries(masks, area))
+                if (!result.Contains(entry.LayerIndex)) result.Add(entry.LayerIndex);
+            return result;
+        }
 
-            if (slots.Count == 0) slots.Add(0);
-            return slots;
+        // Keeps the first eight layers of an area, in order. Source data never exceeds eight per
+        // area (the client renders them in passes of three); any extra layer is folded into the
+        // strongest kept layer per pixel in BuildAreaAlphamaps.
+        private static List<int> ChannelIndices(List<int> layers, string sectorName, int areaRow, int areaColumn, List<string> warnings)
+        {
+            if (layers.Count <= MaxLayersPerTerrain) return layers;
+            warnings.Add(sectorName + " area " + areaRow + "," + areaColumn + ": " + layers.Count +
+                " layers; only " + MaxLayersPerTerrain + " are kept per Terrain.");
+            return layers.GetRange(0, MaxLayersPerTerrain);
         }
 
         private static TerrainAreaLayer[] Entries(TerrainMasks masks, int area)
@@ -190,57 +237,49 @@ namespace SilverEcho.ForsakenWorld.Editor
             return entries;
         }
 
-        private static int MaxMaskSize(TerrainMasks masks, List<int> slots)
+        private static float[,,] BuildAreaAlphamaps(
+            TerrainMasks masks, int area, int areasPerSide, List<int> channels, out int resolution)
         {
-            int size = 1;
-            for (int i = 0; i < slots.Count; i++)
-                size = Math.Max(size, TerrainAssetImporter.ResolveLayer(masks, slots[i]).MaskSize);
-            return size;
-        }
+            var entries = Entries(masks, area);
+            int maskSize = 1;
+            for (int i = 0; i < entries.Length; i++)
+                maskSize = Math.Max(maskSize, TerrainAssetImporter.ResolveLayer(masks, entries[i].LayerIndex).MaskSize);
+            resolution = AlphamapResolution(maskSize);
 
-        private static float[,,] BuildAlphamaps(
-            TerrainDocument terrain, int sectorRow, int sectorColumn, TerrainMasks masks,
-            List<int> slots, int resolution)
-        {
-            int areasPerSide = terrain.AreasPerSubSide;
-            var alphamaps = new float[resolution, resolution, slots.Count];
-            var coverage = new float[16];
-            var weights = new float[16];
+            int count = channels.Count;
+            var alphamaps = new float[resolution, resolution, count];
+            var coverage = new float[entries.Length];
+            var weights = new float[entries.Length];
+            var slots = new int[entries.Length];
+            for (int i = 0; i < entries.Length; i++)
+                slots[i] = channels.IndexOf(entries[i].LayerIndex);
+
             for (int y = 0; y < resolution; y++)
                 for (int x = 0; x < resolution; x++)
                 {
                     float u = (x + 0.5f) / resolution;
-                    float v = (y + 0.5f) / resolution;
-                    float column = Mathf.Min(u * areasPerSide, areasPerSide - 0.0001f);
-                    float rowFromNorth = Mathf.Min((1f - v) * areasPerSide, areasPerSide - 0.0001f);
-                    int localColumn = Mathf.FloorToInt(column);
-                    int localRow = Mathf.FloorToInt(rowFromNorth);
-                    int area = localRow * areasPerSide + localColumn;
-                    var entries = Entries(masks, area);
-                    if (coverage.Length < entries.Length)
+                    float rowFromNorth = 1f - (y + 0.5f) / resolution;
+                    for (int i = 1; i < entries.Length; i++)
                     {
-                        coverage = new float[entries.Length];
-                        weights = new float[entries.Length];
-                    }
-
-                    for (int i = 0; i < entries.Length; i++)
-                    {
-                        if (i == 0)
-                        {
-                            coverage[i] = 1f;
-                            continue;
-                        }
-
                         var layer = TerrainAssetImporter.ResolveLayer(masks, entries[i].LayerIndex);
-                        coverage[i] = SampleMask(entries[i].Mask, layer.MaskSize, column - localColumn, rowFromNorth - localRow);
+                        coverage[i] = SampleMask(entries[i].Mask, layer.MaskSize, u, rowFromNorth);
                     }
+                    coverage[0] = 1f;
 
                     OverlayWeights(coverage, entries.Length, weights);
-                    for (int i = 0; i < slots.Count; i++) alphamaps[y, x, i] = 0f;
+                    float dropped = 0f;
                     for (int i = 0; i < entries.Length; i++)
                     {
-                        int slot = slots.IndexOf(entries[i].LayerIndex);
-                        if (slot >= 0) alphamaps[y, x, slot] += weights[i];
+                        if (slots[i] >= 0) alphamaps[y, x, slots[i]] += weights[i];
+                        else dropped += weights[i];
+                    }
+
+                    if (dropped > 0f && count > 0)
+                    {
+                        int best = 0;
+                        for (int c = 1; c < count; c++)
+                            if (alphamaps[y, x, c] > alphamaps[y, x, best]) best = c;
+                        alphamaps[y, x, best] += dropped;
                     }
                 }
 
@@ -324,6 +363,21 @@ namespace SilverEcho.ForsakenWorld.Editor
                 }
         }
 
+        private static void ApplyHoles(TerrainData data, bool[,] holes, string name)
+        {
+            try
+            {
+                data.SetHoles(0, 0, holes);
+            }
+            catch (ArgumentException e)
+            {
+                throw new InvalidOperationException(
+                    name + ": SetHoles(" + holes.GetLength(0) + "x" + holes.GetLength(1) +
+                    ") on TerrainData heightmapResolution=" + data.heightmapResolution +
+                    " size=" + data.size + " path=" + AssetDatabase.GetAssetPath(data), e);
+            }
+        }
+
         private static float SampleHeight(
             TerrainDocument terrain, Dictionary<long, TerrainBlock> blocks,
             int sectorRow, int sectorColumn, float sourceRow, float sourceColumn)
@@ -350,8 +404,15 @@ namespace SilverEcho.ForsakenWorld.Editor
         {
             int worldRow = sectorRow * terrain.SubGrid + row;
             int worldColumn = sectorColumn * terrain.SubGrid + column;
-            int blockRow = Math.Min(worldRow / terrain.BlockGrid, terrain.BlockRows - 1);
-            int blockColumn = Math.Min(worldColumn / terrain.BlockGrid, terrain.BlockColumns - 1);
+            // Block files are per sub-terrain. The last vertex row/column of a sector lies on
+            // the next sub-terrain's first block, which is not in this sector's dictionary.
+            // Clamp into this sector and read the shared edge vertex of its last block, exactly
+            // like the client renders each block's own (BlockGrid + 1) vertices.
+            int blocksPerSide = terrain.SubGrid / terrain.BlockGrid;
+            int blockRow = Mathf.Clamp(worldRow / terrain.BlockGrid,
+                sectorRow * blocksPerSide, (sectorRow + 1) * blocksPerSide - 1);
+            int blockColumn = Mathf.Clamp(worldColumn / terrain.BlockGrid,
+                sectorColumn * blocksPerSide, (sectorColumn + 1) * blocksPerSide - 1);
             if (!blocks.TryGetValue(TerrainBlock.Key(blockRow, blockColumn), out var block))
                 return 0f;
             int localRow = worldRow - blockRow * terrain.BlockGrid;
@@ -360,98 +421,52 @@ namespace SilverEcho.ForsakenWorld.Editor
             return vertex >= 0 && vertex < block.Heights.Length ? block.Heights[vertex] : 0f;
         }
 
-        private static UnityTerrainLayer[] SaveLayers(
-            string folder, TerrainDocument terrain, TerrainMasks masks, List<int> slots,
+        private static Dictionary<int, UnityTerrainLayer> SaveLayers(
+            string folder, TerrainDocument terrain, TerrainMasks masks, IEnumerable<int> layerIndices,
             Func<int, Texture2D> groundTexture, Func<int, bool> flipTextureV,
-            float originX, float originZ, float sectorSize, List<string> warnings)
+            float originX, float originZ, float sectorSize,
+            Dictionary<string, Texture2D> layerBindings, List<string> warnings)
         {
             string layerFolder = folder + "/Layers";
             AngelicaAssetFolders.Ensure(layerFolder);
-            var layers = new UnityTerrainLayer[slots.Count];
-            for (int i = 0; i < slots.Count; i++)
+            var layers = new Dictionary<int, UnityTerrainLayer>();
+            foreach (int layerIndex in layerIndices)
             {
-                var source = TerrainAssetImporter.ResolveLayer(masks, slots[i]);
+                var source = TerrainAssetImporter.ResolveLayer(masks, layerIndex);
                 int textureIndex = TerrainAssetImporter.ClampTextureIndex(source.TextureIndex, terrain.Textures.Length);
                 bool flipV = flipTextureV != null && flipTextureV(textureIndex);
                 float uScale = source.UScale;
                 float vScale = flipV ? -source.VScale : source.VScale;
-                var layer = LoadOrCreate<UnityTerrainLayer>(layerFolder + "/Layer_" + i.ToString("D2") + ".terrainlayer");
+                string layerPath = layerFolder + "/Layer_" + layerIndex.ToString("D2") + ".terrainlayer";
+                var layer = LoadOrCreate<UnityTerrainLayer>(layerPath);
                 layer.diffuseTexture = groundTexture(textureIndex);
+                if (layer.diffuseTexture != null)
+                {
+                    if (layerBindings != null) layerBindings[layerPath] = layer.diffuseTexture;
+                }
+                else
+                    warnings.Add("Ground texture " + textureIndex + " is null for Layer_" + layerIndex.ToString("D2") + ".");
                 layer.tileSize = TileSize(uScale, vScale, sectorSize, sectorSize);
                 layer.tileOffset = TileOffset(uScale, vScale, originX, originZ);
                 if (source.Axis != 1)
-                    warnings.Add("Terrain layer " + slots[i] + " projects on axis " + source.Axis +
+                    warnings.Add("Terrain layer " + layerIndex + " projects on axis " + source.Axis +
                         "; Unity Terrain tiles it on XZ.");
                 EditorUtility.SetDirty(layer);
-                layers[i] = layer;
+                layers[layerIndex] = layer;
             }
 
             return layers;
         }
 
-        private static float[,] Resample(float[,] source, int resolution)
-        {
-            int sourceResolution = source.GetLength(0);
-            var result = new float[resolution, resolution];
-            for (int z = 0; z < resolution; z++)
-                for (int x = 0; x < resolution; x++)
-                {
-                    float u = x * (sourceResolution - 1) / (float)(resolution - 1);
-                    float v = z * (sourceResolution - 1) / (float)(resolution - 1);
-                    result[z, x] = Bilinear(source, u, v);
-                }
-
-            return result;
-        }
-
-        private static float Bilinear(float[,] source, float x, float v)
-        {
-            int max = source.GetLength(0) - 1;
-            int x0 = Mathf.Clamp(Mathf.FloorToInt(x), 0, max);
-            int v0 = Mathf.Clamp(Mathf.FloorToInt(v), 0, max);
-            int x1 = Math.Min(x0 + 1, max);
-            int v1 = Math.Min(v0 + 1, max);
-            float tx = x - x0;
-            float tv = v - v0;
-            return Mathf.Lerp(Mathf.Lerp(source[v0, x0], source[v0, x1], tx),
-                Mathf.Lerp(source[v1, x0], source[v1, x1], tx), tv);
-        }
-
-        private static float[,,] ResampleAlphamaps(float[,,] source, int resolution)
-        {
-            int layers = source.GetLength(2);
-            var result = new float[resolution, resolution, layers];
-            int sourceResolution = source.GetLength(0);
-            for (int y = 0; y < resolution; y++)
-                for (int x = 0; x < resolution; x++)
-                {
-                    int sy = Mathf.Clamp(y * sourceResolution / resolution, 0, sourceResolution - 1);
-                    int sx = Mathf.Clamp(x * sourceResolution / resolution, 0, sourceResolution - 1);
-                    for (int layer = 0; layer < layers; layer++)
-                        result[y, x, layer] = source[sy, sx, layer];
-                }
-
-            return result;
-        }
-
-        private static bool[,] ResampleHoles(bool[,] source, int resolution)
-        {
-            var result = new bool[resolution, resolution];
-            int sourceResolution = source.GetLength(0);
-            for (int y = 0; y < resolution; y++)
-                for (int x = 0; x < resolution; x++)
-                {
-                    int sy = Mathf.Clamp(y * sourceResolution / Math.Max(1, resolution), 0, sourceResolution - 1);
-                    int sx = Mathf.Clamp(x * sourceResolution / Math.Max(1, resolution), 0, sourceResolution - 1);
-                    result[y, x] = source[sy, sx];
-                }
-
-            return result;
-        }
-
         private static float TileExtent(float scale, float fallback)
         {
             return Mathf.Abs(scale) < 1e-8f ? fallback : 1f / scale;
+        }
+
+        private static void DeleteAssetIfExists(string path)
+        {
+            if (AssetDatabase.LoadMainAssetAtPath(path) != null)
+                AssetDatabase.DeleteAsset(path);
         }
 
         private static void DeleteObsoleteAreaAssets(string folder)
@@ -487,6 +502,13 @@ namespace SilverEcho.ForsakenWorld.Editor
         {
             string name = System.IO.Path.GetFileName(path);
             return name.StartsWith("Area_", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static TerrainData CreateTerrainData(string path)
+        {
+            var created = new TerrainData { name = System.IO.Path.GetFileNameWithoutExtension(path) };
+            AssetDatabase.CreateAsset(created, path);
+            return created;
         }
 
         private static T LoadOrCreate<T>(string path) where T : UnityEngine.Object
