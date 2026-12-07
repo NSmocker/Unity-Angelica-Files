@@ -78,14 +78,7 @@ namespace SilverEcho.ForsakenWorld.Editor
             float originX = -terrain.Width * 0.5f + sectorColumn * sectorSize;
             float originZ = terrain.Length * 0.5f - (sectorRow + 1) * sectorSize;
             var sub = terrain.Subs[sector];
-            float minHeight = sub.MinHeight;
-            float maxHeight = sub.MaxHeight;
-            if (maxHeight < minHeight)
-            {
-                float swap = minHeight;
-                minHeight = maxHeight;
-                maxHeight = swap;
-            }
+            GetHeightBounds(terrain, out float minHeight, out float maxHeight);
 
             int samples = terrain.SubGrid + 1;
             int resolution = HeightResolution(samples);
@@ -154,6 +147,7 @@ namespace SilverEcho.ForsakenWorld.Editor
 
             var sectorObject = new GameObject(sub.Name);
             sectorObject.transform.position = new Vector3(originX, minHeight, originZ);
+            var areaTerrains = new Terrain[areasPerSide, areasPerSide];
             for (int areaRow = 0; areaRow < areasPerSide; areaRow++)
                 for (int areaColumn = 0; areaColumn < areasPerSide; areaColumn++)
                 {
@@ -198,7 +192,21 @@ namespace SilverEcho.ForsakenWorld.Editor
                     var component = areaObject.AddComponent<Terrain>();
                     component.terrainData = data;
                     component.materialTemplate = shader != null ? material : null;
+                    component.allowAutoConnect = true;
                     areaObject.AddComponent<TerrainCollider>().terrainData = data;
+                    areaTerrains[areaRow, areaColumn] = component;
+                }
+
+            for (int r = 0; r < areasPerSide; r++)
+                for (int c = 0; c < areasPerSide; c++)
+                {
+                    var current = areaTerrains[r, c];
+                    if (current == null) continue;
+                    var left = c > 0 ? areaTerrains[r, c - 1] : null;
+                    var top = r > 0 ? areaTerrains[r - 1, c] : null;
+                    var right = c + 1 < areasPerSide ? areaTerrains[r, c + 1] : null;
+                    var bottom = r + 1 < areasPerSide ? areaTerrains[r + 1, c] : null;
+                    current.SetNeighbors(left, top, right, bottom);
                 }
 
             // CreateAsset persists an empty TerrainData shell. Heights, holes, alphamaps and
@@ -207,6 +215,31 @@ namespace SilverEcho.ForsakenWorld.Editor
             if (!GameDataAssetBatch.IsActive)
                 AssetDatabase.SaveAssets();
             return sectorObject;
+        }
+
+        // One shared height envelope across all sub-terrains so every area Terrain has the
+        // same Y origin and size.y, which Unity requires for auto-connect across sector borders.
+        private static void GetHeightBounds(TerrainDocument terrain, out float minHeight, out float maxHeight)
+        {
+            minHeight = float.MaxValue;
+            maxHeight = float.MinValue;
+            if (terrain?.Subs != null)
+            {
+                foreach (var item in terrain.Subs)
+                {
+                    if (item == null) continue;
+                    float lo = Mathf.Min(item.MinHeight, item.MaxHeight);
+                    float hi = Mathf.Max(item.MinHeight, item.MaxHeight);
+                    if (lo < minHeight) minHeight = lo;
+                    if (hi > maxHeight) maxHeight = hi;
+                }
+            }
+
+            if (minHeight > maxHeight)
+            {
+                minHeight = 0f;
+                maxHeight = 1f;
+            }
         }
 
         // Layers used by one mask area, in overlay order. Base layer first.
