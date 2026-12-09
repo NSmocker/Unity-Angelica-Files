@@ -52,6 +52,7 @@ namespace SilverEcho.ForsakenWorld.Editor
         private BmdDocument selectedBuilding;
         private AssembledBuilding selectedAssembledBuilding;
         private AssembledModel selectedAssembledModel;
+        private bool tryHumanoidForFile;
         private int previewAnimationClipIndex;
         private Task<GameDataIndex> scanTask;
         private int scannedDirectories;
@@ -77,8 +78,11 @@ namespace SilverEcho.ForsakenWorld.Editor
         private long creatureElementsWriteTicks = -1;
         private readonly List<ElementCreatureEntry> creatureResults = new List<ElementCreatureEntry>();
         private int selectedCreatureIndex = -1;
+        private bool tryHumanoidForCreature;
         private Vector2 creatureResultsScroll;
         private static readonly string[] CreatureKindLabels = { "All", "Monsters", "NPCs" };
+        private static readonly GUIContent TryHumanoidOption = new GUIContent("TryHumanoid",
+            "Create a Humanoid Avatar for a compatible skeleton. Other rigs use native animation.");
 
         [MenuItem("Tools/Angelica 2.x/Game Data Browser")]
         private static void Open()
@@ -200,7 +204,10 @@ namespace SilverEcho.ForsakenWorld.Editor
                             "Button",
                             GUILayout.ExpandWidth(true));
                         if (selected && selectedCreatureIndex != i)
+                        {
                             selectedCreatureIndex = i;
+                            tryHumanoidForCreature = false;
+                        }
                     }
 
                     EditorGUILayout.EndScrollView();
@@ -223,10 +230,10 @@ namespace SilverEcho.ForsakenWorld.Editor
                         EditorStyles.miniLabel);
                 }
 
-                using (new EditorGUI.DisabledScope(
-                    selectedEntry == null ||
-                    string.IsNullOrWhiteSpace(selectedEntry.FileModel) ||
-                    !selectedEntry.FileModel.EndsWith(".ecm", StringComparison.OrdinalIgnoreCase)))
+                bool hasEcm = selectedEntry?.FileModel?.EndsWith(".ecm", StringComparison.OrdinalIgnoreCase) == true;
+                if (hasEcm)
+                    tryHumanoidForCreature = EditorGUILayout.Toggle(TryHumanoidOption, tryHumanoidForCreature);
+                using (new EditorGUI.DisabledScope(!hasEcm))
                 {
                     if (GUILayout.Button("Import selected creature prefab"))
                         ImportSelectedCreature();
@@ -241,6 +248,7 @@ namespace SilverEcho.ForsakenWorld.Editor
         {
             creatureResults.Clear();
             selectedCreatureIndex = -1;
+            tryHumanoidForCreature = false;
 
             string error;
             if (!TryLoadCreatureElementsDocument(out error))
@@ -338,6 +346,7 @@ namespace SilverEcho.ForsakenWorld.Editor
             }
 
             SelectFile(ecmFile);
+            tryHumanoidForFile = tryHumanoidForCreature;
             if (selectedAssembledModel == null || !selectedAssembledModel.IsValid)
             {
                 var details = selectedAssembledModel != null &&
@@ -690,6 +699,8 @@ namespace SilverEcho.ForsakenWorld.Editor
             selectedAssembledModel == null ||
             !selectedAssembledModel.IsValid))
         {
+            if (selectedFile?.Extension == "ecm")
+                tryHumanoidForFile = EditorGUILayout.Toggle(TryHumanoidOption, tryHumanoidForFile);
             if (GUILayout.Button("Import assembled model Prefab (mesh + clips)"))
                 ImportAssembledModelPrefab();
         }
@@ -1178,6 +1189,7 @@ namespace SilverEcho.ForsakenWorld.Editor
         private void SelectFile(GameDataFile file)
         {
             selectedFile = file;
+            tryHumanoidForFile = false;
             selectedNativeAsset = null;
             selectedGfx = null;
             selectedEcm = null;
@@ -2136,7 +2148,8 @@ namespace SilverEcho.ForsakenWorld.Editor
                     selectedFile.RelativePath,
                     fromEcm,
                     rootName,
-                    ecmDocument: fromEcm ? selectedEcm : null);
+                    ecmDocument: fromEcm ? selectedEcm : null,
+                    tryHumanoid: tryHumanoidForFile);
                 if (!result.Succeeded)
                 {
                     status = "Prefab export failed: " + (result.Error ?? "unknown error");
@@ -2146,12 +2159,15 @@ namespace SilverEcho.ForsakenWorld.Editor
 
                 status = "Prefab " +
                     (result.PrefabCreated ? "created" : "updated") +
+                    (string.IsNullOrEmpty(result.AvatarPath) ? string.Empty : " (Humanoid)") +
                     " at " + result.PrefabPath +
                     "; meshes +" + result.MeshesCreated + "/~" + result.MeshesUpdated +
                     ", clips +" + result.ClipsCreated + "/~" + result.ClipsUpdated +
                     ", materials +" + result.MaterialsCreated + "/~" + result.MaterialsUpdated +
                     ", textures +" + result.TexturesCreated + "/~" + result.TexturesUpdated +
                     " missing=" + result.TexturesMissing;
+                if (!string.IsNullOrEmpty(result.HumanoidFallbackReason))
+                    status = "Imported with native animation. " + result.HumanoidFallbackReason + " " + status;
                 foreach (var warning in result.Warnings)
                     Debug.LogWarning("Forsaken prefab: " + warning);
                 return result;

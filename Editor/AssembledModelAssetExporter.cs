@@ -21,6 +21,8 @@ namespace SilverEcho.ForsakenWorld.Editor
         public sealed class ExportResult
         {
             public string PrefabPath = string.Empty;
+            public string AvatarPath = string.Empty;
+            public string HumanoidFallbackReason = string.Empty;
             public readonly List<string> MeshPaths = new List<string>();
             public readonly List<string> ClipPaths = new List<string>();
             public readonly List<string> MaterialPaths = new List<string>();
@@ -85,15 +87,16 @@ namespace SilverEcho.ForsakenWorld.Editor
             string sourceRelativePath,
             bool fromEcm,
             string rootName = null,
-            EcmDocument ecmDocument = null)
+            EcmDocument ecmDocument = null,
+            bool tryHumanoid = false)
         {
             using (new GameDataImportSession())
             using (GameDataImportSession.Stage("Models"))
-                return ExportCore(model, index, sourceRelativePath, fromEcm, rootName, ecmDocument);
+                return ExportCore(model, index, sourceRelativePath, fromEcm, rootName, ecmDocument, tryHumanoid);
         }
 
         private static ExportResult ExportCore(AssembledModel model, GameDataIndex index,
-            string sourceRelativePath, bool fromEcm, string rootName, EcmDocument ecmDocument)
+            string sourceRelativePath, bool fromEcm, string rootName, EcmDocument ecmDocument, bool tryHumanoid)
         {
             var result = new ExportResult();
             if (model == null)
@@ -237,6 +240,13 @@ namespace SilverEcho.ForsakenWorld.Editor
                 if (clipAssets.Count > 0)
                     AssembledAnimationClipBuilder.BindClipsToHierarchy(root, clipAssets);
 
+                result.PrefabPath = GetPrefabAssetPath(sourceRelativePath, fromEcm);
+                EnsureAssetFolders(Path.GetDirectoryName(result.PrefabPath));
+                var previousPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(result.PrefabPath);
+                var existed = previousPrefab != null || File.Exists(AssetPathToAbsolute(result.PrefabPath));
+                if (fromEcm && tryHumanoid)
+                    ConfigureHumanoid(root, previousPrefab, result);
+
                 if (fromEcm && ecmDocument != null)
                 {
                     var cogfxCount = EcmCoGfxAttacher.Attach(
@@ -245,10 +255,6 @@ namespace SilverEcho.ForsakenWorld.Editor
                         result.Warnings.Add("CoGfx attached: " + cogfxCount);
                 }
 
-                result.PrefabPath = GetPrefabAssetPath(sourceRelativePath, fromEcm);
-                EnsureAssetFolders(Path.GetDirectoryName(result.PrefabPath));
-                var existed = AssetDatabase.LoadMainAssetAtPath(result.PrefabPath) != null ||
-                    File.Exists(AssetPathToAbsolute(result.PrefabPath));
                 // Use the success flag (like Building/Terrain/Map importers): inside
                 // AssetDatabase.StartAssetEditing the prefab file is written but the
                 // returned object is null until import resumes.
@@ -283,6 +289,70 @@ namespace SilverEcho.ForsakenWorld.Editor
             }
 
             return result;
+        }
+
+        private static void ConfigureHumanoid(GameObject root, GameObject previousPrefab, ExportResult result)
+        {
+            string avatarPath = Path.ChangeExtension(result.PrefabPath, null) + "_Avatar.asset";
+            Avatar candidate = null;
+            Avatar saved = null;
+            string reason;
+            try
+            {
+                if (AssembledHumanoidAvatarBuilder.TryBuild(root, out candidate, out reason))
+                    saved = SaveHumanoidAvatar(candidate, avatarPath);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException ||
+                                      e is ArgumentException || e is InvalidOperationException || e is UnityException)
+            {
+                reason = e.Message;
+            }
+            finally
+            {
+                if (candidate != null && !EditorUtility.IsPersistent(candidate))
+                    UnityEngine.Object.DestroyImmediate(candidate);
+            }
+
+            if (saved == null || !saved.isValid || !saved.isHuman)
+            {
+                result.HumanoidFallbackReason = reason ?? "Unity could not save a valid Humanoid Avatar.";
+                result.Warnings.Add("TryHumanoid used native animation. " + result.HumanoidFallbackReason);
+                return;
+            }
+
+            var animator = root.AddComponent<Animator>();
+            animator.avatar = saved;
+            var previousAnimator = previousPrefab != null ? previousPrefab.GetComponent<Animator>() : null;
+            if (previousAnimator != null)
+            {
+                animator.runtimeAnimatorController = previousAnimator.runtimeAnimatorController;
+                animator.applyRootMotion = previousAnimator.applyRootMotion;
+                animator.cullingMode = previousAnimator.cullingMode;
+                animator.updateMode = previousAnimator.updateMode;
+            }
+
+            // Keep the source clips available without driving the same bones from two components.
+            var legacy = root.GetComponent<Animation>();
+            if (legacy != null) legacy.enabled = false;
+            result.AvatarPath = avatarPath;
+        }
+
+        private static Avatar SaveHumanoidAvatar(Avatar avatar, string assetPath)
+        {
+            avatar.name = Path.GetFileNameWithoutExtension(assetPath);
+            var existing = AssetDatabase.LoadMainAssetAtPath(assetPath);
+            if (existing is Avatar saved)
+            {
+                EditorUtility.CopySerialized(avatar, saved);
+                EditorUtility.SetDirty(saved);
+                return saved;
+            }
+
+            if (existing != null || File.Exists(AssetPathToAbsolute(assetPath)))
+                throw new IOException("Another asset already occupies the Avatar path: " + assetPath);
+
+            AssetDatabase.CreateAsset(avatar, assetPath);
+            return EditorUtility.IsPersistent(avatar) ? avatar : null;
         }
 
         private static void AssignPersistedMeshesAndMaterials(
