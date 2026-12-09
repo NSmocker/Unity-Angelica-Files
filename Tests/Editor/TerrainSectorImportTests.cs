@@ -136,6 +136,8 @@ namespace SilverEcho.ForsakenWorld.Tests
                 var linked = terrain.terrainData.terrainLayers[0].diffuseTexture;
                 Assert.IsNotNull(linked);
                 Assert.AreSame(linked, terrain.terrainData.terrainLayers[1].diffuseTexture);
+                Assert.AreEqual(linked.name, terrain.terrainData.terrainLayers[0].name);
+                Assert.AreEqual(linked.name, terrain.terrainData.terrainLayers[1].name);
                 Assert.AreEqual(new Vector2(1f, 1f), terrain.terrainData.terrainLayers[0].tileSize);
                 Assert.AreEqual(new Vector2(-2f, 0f), terrain.terrainData.terrainLayers[0].tileOffset);
                 Assert.AreEqual(new Vector2(0.5f, 0.5f), terrain.terrainData.terrainLayers[1].tileSize);
@@ -219,11 +221,15 @@ namespace SilverEcho.ForsakenWorld.Tests
             string sectorPath = first.SectorPrefabPaths.Single();
             string sectorGuid = AssetDatabase.AssetPathToGUID(sectorPath);
             string terrainGuid = AssetDatabase.AssetPathToGUID(first.TerrainPrefabPath);
-            string terrainDataPath = TerrainAssetImporter.GetSectorFolder(mapFile.RelativePath, "sub1") + "/Terrain.asset";
+            string terrainDataPath = TerrainAssetImporter.GetSectorFolder(mapFile.RelativePath, "sub1") + "/Area_00_00.asset";
             string terrainDataGuid = AssetDatabase.AssetPathToGUID(terrainDataPath);
+            Assert.IsNotEmpty(terrainDataGuid);
             var full = MapAssetImporter.Import(mapFile, index, decoder, showProgress: false);
             Assert.AreEqual(4, full.SectorPrefabPaths.Count);
             Assert.AreEqual(terrainDataGuid, AssetDatabase.AssetPathToGUID(terrainDataPath));
+            var fullTerrain = AssetDatabase.LoadAssetAtPath<GameObject>(full.TerrainPrefabPath);
+            var rebuilt = fullTerrain.transform.Find("sub1/Area_00_00").GetComponent<Terrain>();
+            Assert.AreSame(AssetDatabase.LoadAssetAtPath<TerrainData>(terrainDataPath), rebuilt.terrainData);
             Assert.IsNull(AssetDatabase.LoadAssetAtPath<GameObject>(
                 MapAssetImporter.GetOutputFolder(mapFile.RelativePath) + "/" + mapFile.Name + ".prefab"));
 

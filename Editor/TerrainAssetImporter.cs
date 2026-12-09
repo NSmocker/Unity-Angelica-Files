@@ -62,8 +62,7 @@ namespace SilverEcho.ForsakenWorld.Editor
             using (GameDataImportSession.Stage("Terrain"))
                 result = ImportCore(file, index, decoder, showProgress, selectedSectorIndices, layerBindings);
             // A mid-import asset reload can discard dirty TerrainLayer assignments while
-            // the batch is open. The texture is known here, so rebind empty layers now
-            // that the batch has been flushed.
+            // the batch is open. Restore missing bindings and their names after the batch flushes.
             RepairLayerBindings(layerBindings);
             return result;
         }
@@ -71,20 +70,30 @@ namespace SilverEcho.ForsakenWorld.Editor
         internal static void RepairLayerBindings(Dictionary<string, Texture2D> layerBindings)
         {
             int repaired = 0;
+            bool changed = false;
             foreach (var pair in layerBindings)
             {
                 if (pair.Value == null) continue;
                 var layer = AssetDatabase.LoadAssetAtPath<UnityEngine.TerrainLayer>(pair.Key);
-                if (layer == null || layer.diffuseTexture != null) continue;
-                layer.diffuseTexture = pair.Value;
+                if (layer == null) continue;
+                bool rebind = layer.diffuseTexture == null;
+                var texture = rebind ? pair.Value : layer.diffuseTexture;
+                string name = string.IsNullOrWhiteSpace(texture.name) ? layer.name : texture.name;
+                if (!rebind && layer.name == name) continue;
+                if (rebind)
+                {
+                    layer.diffuseTexture = texture;
+                    repaired++;
+                }
+                layer.name = name;
                 EditorUtility.SetDirty(layer);
-                repaired++;
+                changed = true;
             }
 
-            if (repaired == 0) return;
-            AssetDatabase.SaveAssets();
-            Debug.LogWarning("Rebound " + repaired +
-                " terrain layers that were saved without a ground texture.");
+            if (changed) AssetDatabase.SaveAssets();
+            if (repaired > 0)
+                Debug.LogWarning("Rebound " + repaired +
+                    " terrain layers that were saved without a ground texture.");
         }
 
         private static Result ImportCore(GameDataFile file, GameDataIndex index, GfxTextDecoder decoder,

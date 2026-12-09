@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using UnityEditor;
 using UnityEngine;
 using UnityTerrainLayer = UnityEngine.TerrainLayer;
@@ -118,7 +119,6 @@ namespace SilverEcho.ForsakenWorld.Editor
             }
 
             AngelicaAssetFolders.Ensure(sectorFolder);
-            DeleteObsoleteAreaAssets(sectorFolder);
             DeleteAssetIfExists(sectorFolder + "/Terrain.asset");
 
             var areaLayers = new List<int>[areasPerSide * areasPerSide];
@@ -148,6 +148,7 @@ namespace SilverEcho.ForsakenWorld.Editor
             var sectorObject = new GameObject(sub.Name);
             sectorObject.transform.position = new Vector3(originX, minHeight, originZ);
             var areaTerrains = new Terrain[areasPerSide, areasPerSide];
+            var terrainDataPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int areaRow = 0; areaRow < areasPerSide; areaRow++)
                 for (int areaColumn = 0; areaColumn < areasPerSide; areaColumn++)
                 {
@@ -176,7 +177,9 @@ namespace SilverEcho.ForsakenWorld.Editor
                     var layersForArea = channels.ConvertAll(index => layerAssets[index]).ToArray();
 
                     string name = "Area_" + areaRow.ToString("D2") + "_" + areaColumn.ToString("D2");
-                    var data = CreateTerrainData(sectorFolder + "/" + name + ".asset");
+                    string dataPath = sectorFolder + "/" + name + ".asset";
+                    var data = LoadOrCreate<TerrainData>(dataPath);
+                    terrainDataPaths.Add(dataPath);
                     data.heightmapResolution = areaResolution;
                     data.size = new Vector3(areaSize, range, areaSize);
                     data.terrainLayers = layersForArea;
@@ -214,6 +217,7 @@ namespace SilverEcho.ForsakenWorld.Editor
             // final SaveAssets leaves every area flat.
             if (!GameDataAssetBatch.IsActive)
                 AssetDatabase.SaveAssets();
+            DeleteObsoleteAreaAssets(sectorFolder, terrainDataPaths);
             return sectorObject;
         }
 
@@ -470,15 +474,21 @@ namespace SilverEcho.ForsakenWorld.Editor
                 bool flipV = flipTextureV != null && flipTextureV(textureIndex);
                 float uScale = source.UScale;
                 float vScale = flipV ? -source.VScale : source.VScale;
-                string layerPath = layerFolder + "/Layer_" + layerIndex.ToString("D2") + ".terrainlayer";
+                string assetName = "Layer_" + layerIndex.ToString("D2");
+                string layerPath = layerFolder + "/" + assetName + ".terrainlayer";
                 var layer = LoadOrCreate<UnityTerrainLayer>(layerPath);
-                layer.diffuseTexture = groundTexture(textureIndex);
-                if (layer.diffuseTexture != null)
+                var texture = groundTexture(textureIndex);
+                layer.diffuseTexture = texture;
+                string textureName = texture != null ? texture.name : null;
+                if (string.IsNullOrWhiteSpace(textureName) && textureIndex < terrain.Textures.Length)
+                    textureName = Path.GetFileNameWithoutExtension(terrain.Textures[textureIndex]?.Replace('\\', '/'));
+                layer.name = string.IsNullOrWhiteSpace(textureName) ? assetName : textureName;
+                if (texture != null)
                 {
-                    if (layerBindings != null) layerBindings[layerPath] = layer.diffuseTexture;
+                    if (layerBindings != null) layerBindings[layerPath] = texture;
                 }
                 else
-                    warnings.Add("Ground texture " + textureIndex + " is null for Layer_" + layerIndex.ToString("D2") + ".");
+                    warnings.Add("Ground texture " + textureIndex + " is null for " + assetName + ".");
                 layer.tileSize = TileSize(uScale, vScale, sectorSize, sectorSize);
                 layer.tileOffset = TileOffset(uScale, vScale, originX, originZ);
                 if (source.Axis != 1)
@@ -502,14 +512,14 @@ namespace SilverEcho.ForsakenWorld.Editor
                 AssetDatabase.DeleteAsset(path);
         }
 
-        private static void DeleteObsoleteAreaAssets(string folder)
+        private static void DeleteObsoleteAreaAssets(string folder, HashSet<string> terrainDataPaths)
         {
             if (!AssetDatabase.IsValidFolder(folder)) return;
             var paths = new List<string>();
             foreach (string guid in AssetDatabase.FindAssets(string.Empty, new[] { folder }))
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
-                if (PathHasAreaPrefix(path))
+                if (PathHasAreaPrefix(path) && !terrainDataPaths.Contains(path))
                     paths.Add(path);
             }
 
@@ -535,13 +545,6 @@ namespace SilverEcho.ForsakenWorld.Editor
         {
             string name = System.IO.Path.GetFileName(path);
             return name.StartsWith("Area_", StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static TerrainData CreateTerrainData(string path)
-        {
-            var created = new TerrainData { name = System.IO.Path.GetFileNameWithoutExtension(path) };
-            AssetDatabase.CreateAsset(created, path);
-            return created;
         }
 
         private static T LoadOrCreate<T>(string path) where T : UnityEngine.Object
