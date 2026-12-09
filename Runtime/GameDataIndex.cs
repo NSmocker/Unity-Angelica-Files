@@ -33,7 +33,7 @@ namespace SilverEcho.ForsakenWorld
         private static readonly HashSet<string> SupportedExtensions =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
-                ".bmd", ".bon", ".dat", ".ecbsd", ".ecm", ".ecwld", ".gfx", ".ski", ".smd", ".stck", ".trn2", ".t2bk", ".t2mk", ".t2lm", ".t2lm1", ".wav", ".mox",
+                ".bmd", ".bon", ".dat", ".data", ".ecbsd", ".ecm", ".ecwld", ".gfx", ".ski", ".smd", ".stck", ".trn2", ".t2bk", ".t2mk", ".t2lm", ".t2lm1", ".wav", ".mox",
                 // Textures referenced by SKI / materials (DDS policy: Unity-native import).
                 ".dds", ".bmp", ".tga", ".png", ".jpg", ".jpeg", ".ogg", ".mp3", ".xml"
             };

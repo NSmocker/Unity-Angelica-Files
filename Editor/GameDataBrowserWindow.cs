@@ -26,7 +26,7 @@ namespace SilverEcho.ForsakenWorld.Editor
         private static readonly HashSet<string> TextureExtensions = new HashSet<string>
             { "dds", "bmp", "tga", "png", "jpg", "jpeg" };
         private static readonly HashSet<string> HiddenFileExtensions = new HashSet<string>
-            { "dat", "ecbsd", "t2bk", "t2mk", "t2lm" };
+            { "dat", "data", "ecbsd", "t2bk", "t2mk", "t2lm" };
         private UnityEngine.Object selectedNativeAsset;
         private readonly Dictionary<string, int> folderFileLimits = new Dictionary<string, int>();
 
@@ -69,6 +69,16 @@ namespace SilverEcho.ForsakenWorld.Editor
         private Vector2 folderTreeScroll;
         private bool showFolderTree = true;
         private string scanTime = string.Empty;
+        private string creatureSearchText = string.Empty;
+        private int creatureKindFilter;
+        private ElementsDataDocument creatureElementsDocument;
+        private string creatureElementsPath = string.Empty;
+        private long creatureElementsLength = -1;
+        private long creatureElementsWriteTicks = -1;
+        private readonly List<ElementCreatureEntry> creatureResults = new List<ElementCreatureEntry>();
+        private int selectedCreatureIndex = -1;
+        private Vector2 creatureResultsScroll;
+        private static readonly string[] CreatureKindLabels = { "All", "Monsters", "NPCs" };
 
         [MenuItem("Tools/Angelica 2.x/Game Data Browser")]
         private static void Open()
@@ -101,6 +111,7 @@ namespace SilverEcho.ForsakenWorld.Editor
             DrawRootPicker();
             GameDataDragAndDrop.DrawDropArea(index);
             DrawSearchControls();
+            DrawCreatureSearchPanel();
             DrawStatus();
 
             using (new EditorGUILayout.HorizontalScope())
@@ -150,6 +161,200 @@ namespace SilverEcho.ForsakenWorld.Editor
                     GUILayout.Width(100));
                 if (EditorGUI.EndChangeCheck())
                     UpdateVisibleFiles();
+            }
+        }
+
+        private void DrawCreatureSearchPanel()
+        {
+            EditorGUILayout.LabelField("NPC / Monster by name (elements.data)", EditorStyles.boldLabel);
+            using (new EditorGUI.DisabledScope(index == null || scanTask != null))
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    creatureSearchText = EditorGUILayout.TextField(
+                        creatureSearchText,
+                        GUI.skin.FindStyle("ToolbarSeachTextField") ?? EditorStyles.toolbarTextField);
+                    creatureKindFilter = EditorGUILayout.Popup(
+                        creatureKindFilter,
+                        CreatureKindLabels,
+                        EditorStyles.toolbarPopup,
+                        GUILayout.Width(100));
+                    if (GUILayout.Button("Search", GUILayout.Width(80)))
+                        SearchCreatures();
+                }
+
+                if (creatureResults.Count > 0)
+                {
+                    EditorGUILayout.LabelField(
+                        "Matches (" + creatureResults.Count + ")", EditorStyles.miniLabel);
+                    creatureResultsScroll = EditorGUILayout.BeginScrollView(
+                        creatureResultsScroll,
+                        GUILayout.Height(120));
+                    var shown = Math.Min(creatureResults.Count, 100);
+                    for (var i = 0; i < shown; i++)
+                    {
+                        var entry = creatureResults[i];
+                        var selected = GUILayout.Toggle(
+                            selectedCreatureIndex == i,
+                            entry.Label + "  |  " + entry.FileModel,
+                            "Button",
+                            GUILayout.ExpandWidth(true));
+                        if (selected && selectedCreatureIndex != i)
+                            selectedCreatureIndex = i;
+                    }
+
+                    EditorGUILayout.EndScrollView();
+                    if (creatureResults.Count > shown)
+                    {
+                        EditorGUILayout.LabelField(
+                            "Showing first " + shown + " matches; refine the name or ID.",
+                            EditorStyles.miniLabel);
+                    }
+                }
+
+                var selectedEntry = selectedCreatureIndex >= 0 &&
+                    selectedCreatureIndex < creatureResults.Count
+                    ? creatureResults[selectedCreatureIndex]
+                    : null;
+                if (selectedEntry != null)
+                {
+                    EditorGUILayout.LabelField(
+                        selectedEntry.Label + "  |  " + selectedEntry.FileModel,
+                        EditorStyles.miniLabel);
+                }
+
+                using (new EditorGUI.DisabledScope(
+                    selectedEntry == null ||
+                    string.IsNullOrWhiteSpace(selectedEntry.FileModel) ||
+                    !selectedEntry.FileModel.EndsWith(".ecm", StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (GUILayout.Button("Import selected creature prefab"))
+                        ImportSelectedCreature();
+                }
+            }
+
+            if (index == null)
+                EditorGUILayout.LabelField("Scan game data to search elements.data.", EditorStyles.miniLabel);
+        }
+
+        private void SearchCreatures()
+        {
+            creatureResults.Clear();
+            selectedCreatureIndex = -1;
+
+            string error;
+            if (!TryLoadCreatureElementsDocument(out error))
+            {
+                status = "Creature search failed: " + error;
+                Debug.LogWarning(status);
+                return;
+            }
+
+            ElementCreatureKind? kind = creatureKindFilter == 1
+                ? ElementCreatureKind.Monster
+                : creatureKindFilter == 2
+                    ? (ElementCreatureKind?)ElementCreatureKind.Npc
+                    : null;
+            creatureResults.AddRange(creatureElementsDocument.FindCreatures(creatureSearchText, kind));
+            if (creatureResults.Count > 0)
+                selectedCreatureIndex = 0;
+
+            status = "Creature search '" + creatureSearchText.Trim() + "': " +
+                creatureResults.Count + " match(es) in data/elements.data v" +
+                creatureElementsDocument.Version + ".";
+        }
+
+        private bool TryLoadCreatureElementsDocument(out string error)
+        {
+            error = null;
+            if (index == null)
+            {
+                error = "Scan game data first.";
+                return false;
+            }
+
+            GameDataFile file;
+            string resolveError;
+            if (!index.TryResolve("data/elements.data", out file, out resolveError, true))
+            {
+                error = "data/elements.data not found (" + resolveError + ").";
+                return false;
+            }
+
+            var info = new FileInfo(file.FullPath);
+            var writeTicks = info.Exists ? info.LastWriteTimeUtc.Ticks : -1;
+            if (creatureElementsDocument != null &&
+                string.Equals(creatureElementsPath, file.FullPath, StringComparison.OrdinalIgnoreCase) &&
+                creatureElementsLength == info.Length &&
+                creatureElementsWriteTicks == writeTicks)
+                return true;
+
+            try
+            {
+                creatureElementsDocument = new ElementsDataParser(GetGameDataDecoder())
+                    .Parse(File.ReadAllBytes(file.FullPath));
+                creatureElementsPath = file.FullPath;
+                creatureElementsLength = info.Length;
+                creatureElementsWriteTicks = writeTicks;
+                return true;
+            }
+            catch (Exception exception) when (
+                exception is IOException ||
+                exception is InvalidDataException ||
+                exception is InvalidOperationException ||
+                exception is UnauthorizedAccessException ||
+                exception is NotSupportedException)
+            {
+                creatureElementsDocument = null;
+                error = exception.Message;
+                return false;
+            }
+        }
+
+        private void ImportSelectedCreature()
+        {
+            if (index == null ||
+                selectedCreatureIndex < 0 ||
+                selectedCreatureIndex >= creatureResults.Count)
+                return;
+
+            var entry = creatureResults[selectedCreatureIndex];
+            if (string.IsNullOrWhiteSpace(entry.FileModel) ||
+                !entry.FileModel.EndsWith(".ecm", StringComparison.OrdinalIgnoreCase))
+            {
+                status = entry.Label + " has no ECM file_model in elements.data.";
+                Debug.LogWarning(status);
+                return;
+            }
+
+            var ecmRelativePath = entry.FileModel.Replace('\\', '/');
+            GameDataFile ecmFile;
+            string resolveError;
+            if (!index.TryResolve(ecmRelativePath, out ecmFile, out resolveError, true))
+            {
+                status = "ECM for " + entry.Label + " not found: " + resolveError;
+                Debug.LogWarning(status);
+                return;
+            }
+
+            SelectFile(ecmFile);
+            if (selectedAssembledModel == null || !selectedAssembledModel.IsValid)
+            {
+                var details = selectedAssembledModel != null &&
+                    selectedAssembledModel.Errors.Count > 0
+                    ? string.Join("; ", selectedAssembledModel.Errors)
+                    : "the ECM could not be assembled";
+                status = "Creature import failed for " + entry.Label + ": " + details;
+                Debug.LogWarning(status);
+                return;
+            }
+
+            var result = ImportAssembledModelPrefab(entry.Name);
+            if (result != null && result.Succeeded)
+            {
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(result.PrefabPath);
+                if (prefab != null)
+                    Selection.activeObject = prefab;
             }
         }
 
@@ -830,6 +1035,12 @@ namespace SilverEcho.ForsakenWorld.Editor
             selectedBuilding = null;
             selectedAssembledBuilding = null;
             selectedAssembledModel = null;
+            creatureElementsDocument = null;
+            creatureElementsPath = string.Empty;
+            creatureElementsLength = -1;
+            creatureElementsWriteTicks = -1;
+            creatureResults.Clear();
+            selectedCreatureIndex = -1;
             visibleFiles = Array.Empty<GameDataFile>();
             pageFiles = Array.Empty<GameDataFile>();
             pageIndex = 0;
@@ -1907,13 +2118,13 @@ namespace SilverEcho.ForsakenWorld.Editor
             });
         }
 
-        private void ImportAssembledModelPrefab()
+        private AssembledModelAssetExporter.ExportResult ImportAssembledModelPrefab(string rootName = null)
         {
             if (selectedAssembledModel == null ||
                 !selectedAssembledModel.IsValid ||
                 selectedFile == null)
             {
-                return;
+                return null;
             }
 
             try
@@ -1924,12 +2135,13 @@ namespace SilverEcho.ForsakenWorld.Editor
                     index,
                     selectedFile.RelativePath,
                     fromEcm,
+                    rootName,
                     ecmDocument: fromEcm ? selectedEcm : null);
                 if (!result.Succeeded)
                 {
                     status = "Prefab export failed: " + (result.Error ?? "unknown error");
                     Debug.LogError(status);
-                    return;
+                    return result;
                 }
 
                 status = "Prefab " +
@@ -1942,6 +2154,7 @@ namespace SilverEcho.ForsakenWorld.Editor
                     " missing=" + result.TexturesMissing;
                 foreach (var warning in result.Warnings)
                     Debug.LogWarning("Forsaken prefab: " + warning);
+                return result;
             }
             catch (Exception exception) when (
                 exception is IOException ||
@@ -1952,6 +2165,7 @@ namespace SilverEcho.ForsakenWorld.Editor
             {
                 status = "Prefab export failed: " + exception.Message;
                 Debug.LogError(status);
+                return null;
             }
         }
 
