@@ -43,9 +43,19 @@ namespace SilverEcho.ForsakenWorld.Tests
                 Assert.AreEqual(AssembledAlphaMode.AlphaClip, slot.AlphaMode);
                 Assert.AreEqual(DdsCompression.Dxt5, slot.TextureDds.Compression);
 
-                var material = AssembledUrpMaterialBuilder.CreateMaterial(slot);
-                Assert.IsNotNull(material);
-                Assert.IsTrue(material.HasProperty("_BaseColor"));
+                var albedo = Texture2D.whiteTexture;
+                var material = AssembledUrpMaterialBuilder.CreateMaterial(slot, albedo);
+                try
+                {
+                    Assert.IsTrue(material.HasProperty("_BaseColor"));
+                    var colorMap = material.shader.name == AssembledUrpMaterialBuilder.HdrpLitShaderName
+                        ? "_BaseColorMap" : "_BaseMap";
+                    Assert.AreSame(albedo, material.GetTexture(colorMap));
+                }
+                finally
+                {
+                    Object.DestroyImmediate(material);
+                }
             }
             finally
             {

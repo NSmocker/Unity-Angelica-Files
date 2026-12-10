@@ -9,7 +9,7 @@ namespace SilverEcho.ForsakenWorld.Editor
     /// </summary>
     internal static class LitModelPipelineMaterial
     {
-        private static readonly string[] AlbedoProperties = { "_BaseMap", "_BaseColorMap", "_MainTex", "_Albedo" };
+        private static readonly string[] AlbedoProperties = { "_BaseMap", "_BaseColorMap", "_UnlitColorMap", "_MainTex", "_Albedo" };
 
         internal static Shader FindShader()
         {
@@ -52,7 +52,7 @@ namespace SilverEcho.ForsakenWorld.Editor
             ApplyTwoSided(material, twoSided);
         }
 
-        internal static void SetAlbedo(Material material, Texture2D texture)
+        internal static void SetAlbedo(Material material, Texture texture)
         {
             if (material == null || texture == null)
                 return;

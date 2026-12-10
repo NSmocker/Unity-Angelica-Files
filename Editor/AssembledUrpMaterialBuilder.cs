@@ -7,10 +7,7 @@ using UnityEngine.Rendering;
 namespace SilverEcho.ForsakenWorld.Editor
 {
     /// <summary>
-    /// Maps AssembledSurfaceMaterial to URP Lit materials (Unity 6000.0 (Unity 6)).
-    /// Host projects must use URP; this package does not embed the URP package dependency—
-    /// Shader.Find("Universal Render Pipeline/Lit") is resolved in the host. Falls back to
-    /// Unlit/Color only when URP Lit is missing (standalone stubs / misconfigured hosts).
+    /// Builds assembled skin materials for the active render pipeline.
     /// </summary>
     public static class AssembledUrpMaterialBuilder
     {
@@ -72,10 +69,11 @@ namespace SilverEcho.ForsakenWorld.Editor
                 diffuse.Length > 3 ? diffuse[3] : 1f);
 
             if (source.UsesReflectShader)
-                ApplyReflectMaterial(material, source, color, albedo, reflectMap);
+                ApplyReflectMaterial(material, source, color, reflectMap);
             else
-                ApplyLitMaterial(material, source, color, albedo);
+                ApplyLitMaterial(material, source, color);
 
+            LitModelPipelineMaterial.SetAlbedo(material, albedo);
             ApplyAlphaMode(material, source);
             ApplyCull(material, source.TwoSided);
             return material;
@@ -84,21 +82,12 @@ namespace SilverEcho.ForsakenWorld.Editor
         private static void ApplyLitMaterial(
             Material material,
             AssembledSurfaceMaterial source,
-            Color color,
-            Texture albedo)
+            Color color)
         {
             if (material.HasProperty("_BaseColor"))
                 material.SetColor("_BaseColor", color);
             if (material.HasProperty("_Color"))
                 material.SetColor("_Color", color);
-
-            if (albedo != null)
-            {
-                if (material.HasProperty("_BaseMap"))
-                    material.SetTexture("_BaseMap", albedo);
-                if (material.HasProperty("_MainTex"))
-                    material.SetTexture("_MainTex", albedo);
-            }
 
             if (material.HasProperty("_Smoothness"))
                 material.SetFloat("_Smoothness", 1f - Mathf.Clamp01(source.SpecularLuminance));
@@ -134,7 +123,6 @@ namespace SilverEcho.ForsakenWorld.Editor
             Material material,
             AssembledSurfaceMaterial source,
             Color color,
-            Texture albedo,
             Texture reflectMap)
         {
             if (material.HasProperty("_AlbedoColor"))
@@ -143,16 +131,6 @@ namespace SilverEcho.ForsakenWorld.Editor
                 material.SetColor("_BaseColor", color);
             if (material.HasProperty("_Color"))
                 material.SetColor("_Color", color);
-
-            if (albedo != null)
-            {
-                if (material.HasProperty("_Albedo"))
-                    material.SetTexture("_Albedo", albedo);
-                if (material.HasProperty("_BaseMap"))
-                    material.SetTexture("_BaseMap", albedo);
-                if (material.HasProperty("_MainTex"))
-                    material.SetTexture("_MainTex", albedo);
-            }
 
             if (reflectMap != null && material.HasProperty("_ReflectMap"))
                 material.SetTexture("_ReflectMap", reflectMap);
