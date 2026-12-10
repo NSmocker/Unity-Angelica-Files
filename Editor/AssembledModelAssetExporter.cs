@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
+using UnityEditor.Animations;
 using UnityEngine;
 
 namespace SilverEcho.ForsakenWorld.Editor
@@ -21,6 +22,7 @@ namespace SilverEcho.ForsakenWorld.Editor
         public sealed class ExportResult
         {
             public string PrefabPath = string.Empty;
+            public string AnimatorControllerPath = string.Empty;
             public string AvatarPath = string.Empty;
             public string HumanoidFallbackReason = string.Empty;
             public readonly List<string> MeshPaths = new List<string>();
@@ -207,6 +209,9 @@ namespace SilverEcho.ForsakenWorld.Editor
                         {
                             if (clip == null)
                                 continue;
+                            // Saved clips are Mecanim states in the Animator Controller,
+                            // not legacy Animation component clips.
+                            clip.legacy = false;
                             var clipPath = GetAnimationClipAssetPath(smdPath, clip.name);
                             AnimationClip savedClip;
                             bool created;
@@ -237,13 +242,13 @@ namespace SilverEcho.ForsakenWorld.Editor
 
                 root = AssembledModelUnityBuilder.BuildHierarchy(model, rootName, albedoLookup);
                 AssignPersistedMeshesAndMaterials(root, model, meshAssets, materialLookup);
-                if (clipAssets.Count > 0)
-                    AssembledAnimationClipBuilder.BindClipsToHierarchy(root, clipAssets);
 
                 result.PrefabPath = GetPrefabAssetPath(sourceRelativePath, fromEcm);
                 EnsureAssetFolders(Path.GetDirectoryName(result.PrefabPath));
                 var previousPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(result.PrefabPath);
                 var existed = previousPrefab != null || File.Exists(AssetPathToAbsolute(result.PrefabPath));
+                if (clipAssets.Count > 0)
+                    ConfigureAnimatorController(root, result, previousPrefab, clipAssets);
                 if (fromEcm && tryHumanoid)
                     ConfigureHumanoid(root, previousPrefab, result);
 
@@ -291,6 +296,135 @@ namespace SilverEcho.ForsakenWorld.Editor
             return result;
         }
 
+        private static void ConfigureAnimatorController(
+            GameObject root,
+            ExportResult result,
+            GameObject previousPrefab,
+            List<AnimationClip> clipAssets)
+        {
+            string controllerPath = Path.ChangeExtension(result.PrefabPath, null) + ".controller";
+            string controllerName = Path.GetFileNameWithoutExtension(controllerPath);
+            var controller = LoadOrCreateAnimatorController(controllerPath, controllerName);
+            PopulateAnimatorController(controller, clipAssets);
+
+            var animator = root.GetComponent<Animator>();
+            if (animator == null)
+                animator = root.AddComponent<Animator>();
+            animator.runtimeAnimatorController = controller;
+
+            var previousAnimator = previousPrefab != null ? previousPrefab.GetComponent<Animator>() : null;
+            if (previousAnimator != null)
+            {
+                animator.applyRootMotion = previousAnimator.applyRootMotion;
+                animator.cullingMode = previousAnimator.cullingMode;
+                animator.updateMode = previousAnimator.updateMode;
+            }
+
+            // Imported prefabs drive clips through Animator states. Do not leave a
+            // legacy Animation component behind from hierarchy builders or reimport.
+            var legacy = root.GetComponent<Animation>();
+            if (legacy != null)
+                UnityEngine.Object.DestroyImmediate(legacy);
+
+            result.AnimatorControllerPath = controllerPath;
+        }
+
+        private static AnimatorController LoadOrCreateAnimatorController(string assetPath, string controllerName)
+        {
+            var existing = AssetDatabase.LoadAssetAtPath<AnimatorController>(assetPath);
+            if (existing != null)
+            {
+                existing.name = controllerName;
+                EditorUtility.SetDirty(existing);
+                return existing;
+            }
+
+            if (File.Exists(AssetPathToAbsolute(assetPath)))
+            {
+                throw new IOException(
+                    "An incompatible asset already exists at the Animator Controller path: " + assetPath);
+            }
+
+            EnsureAssetFolders(Path.GetDirectoryName(assetPath));
+            var created = AnimatorController.CreateAnimatorControllerAtPath(assetPath);
+            if (created == null)
+                throw new IOException("Unity did not create an Animator Controller at " + assetPath);
+            created.name = controllerName;
+            EditorUtility.SetDirty(created);
+            return created;
+        }
+
+        private static void PopulateAnimatorController(
+            AnimatorController controller,
+            IReadOnlyList<AnimationClip> clips)
+        {
+            if (controller.layers == null || controller.layers.Length == 0)
+            {
+                throw new InvalidOperationException(
+                    "Animator Controller '" + controller.name + "' has no layers.");
+            }
+
+            var stateMachine = controller.layers[0].stateMachine;
+            if (stateMachine == null)
+            {
+                throw new InvalidOperationException(
+                    "Animator Controller '" + controller.name + "' has no root state machine.");
+            }
+
+            // Regenerate states from the current clips while preserving the
+            // controller asset (and GUID), layers and parameters on reimport.
+            var existingStates = stateMachine.states;
+            for (var i = existingStates.Length - 1; i >= 0; i--)
+            {
+                var existingState = existingStates[i].state;
+                if (existingState != null)
+                    stateMachine.RemoveState(existingState);
+            }
+
+            var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            AnimatorState defaultState = null;
+            var stateIndex = 0;
+            foreach (var clip in clips)
+            {
+                if (clip == null)
+                    continue;
+
+                string stateName = UniqueStateName(clip.name, stateIndex + 1, usedNames);
+                var position = new Vector3((stateIndex % 4) * 280f, (stateIndex / 4) * 80f, 0f);
+                var state = stateMachine.AddState(stateName, position);
+                state.motion = clip;
+                if (defaultState == null)
+                    defaultState = state;
+                stateIndex++;
+            }
+
+            if (defaultState != null)
+                stateMachine.defaultState = defaultState;
+
+            EditorUtility.SetDirty(controller);
+            AssetDatabase.SaveAssetIfDirty(controller);
+        }
+
+        private static string UniqueStateName(
+            string clipName,
+            int fallbackIndex,
+            HashSet<string> usedNames)
+        {
+            string baseName = (clipName ?? string.Empty).Trim().Replace('/', '_').Replace('\\', '_');
+            if (string.IsNullOrWhiteSpace(baseName))
+                baseName = "Clip" + fallbackIndex;
+
+            string candidate = baseName;
+            var suffix = 2;
+            while (!usedNames.Add(candidate))
+            {
+                candidate = baseName + "_" + suffix;
+                suffix++;
+            }
+
+            return candidate;
+        }
+
         private static void ConfigureHumanoid(GameObject root, GameObject previousPrefab, ExportResult result)
         {
             string avatarPath = Path.ChangeExtension(result.PrefabPath, null) + "_Avatar.asset";
@@ -320,12 +454,15 @@ namespace SilverEcho.ForsakenWorld.Editor
                 return;
             }
 
-            var animator = root.AddComponent<Animator>();
+            var animator = root.GetComponent<Animator>();
+            if (animator == null)
+                animator = root.AddComponent<Animator>();
             animator.avatar = saved;
             var previousAnimator = previousPrefab != null ? previousPrefab.GetComponent<Animator>() : null;
             if (previousAnimator != null)
             {
-                animator.runtimeAnimatorController = previousAnimator.runtimeAnimatorController;
+                if (animator.runtimeAnimatorController == null)
+                    animator.runtimeAnimatorController = previousAnimator.runtimeAnimatorController;
                 animator.applyRootMotion = previousAnimator.applyRootMotion;
                 animator.cullingMode = previousAnimator.cullingMode;
                 animator.updateMode = previousAnimator.updateMode;

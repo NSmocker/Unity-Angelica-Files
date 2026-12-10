@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using System.Text;
 using NUnit.Framework;
 using SilverEcho.ForsakenWorld.Editor;
@@ -98,32 +99,42 @@ namespace SilverEcho.ForsakenWorld.Tests
                 Assert.IsTrue(avatar != null && avatar.isValid && avatar.isHuman);
                 string avatarGuid = AssetDatabase.AssetPathToGUID(first.AvatarPath);
 
-                var controller = AnimatorController.CreateAnimatorControllerAtPath(prefabFolder + "/Guard.controller");
-                var contents = PrefabUtility.LoadPrefabContents(first.PrefabPath);
-                try
-                {
-                    contents.GetComponent<Animator>().runtimeAnimatorController = controller;
-                    PrefabUtility.SaveAsPrefabAsset(contents, first.PrefabPath);
-                }
-                finally { PrefabUtility.UnloadPrefabContents(contents); }
+                string expectedControllerPath = Path.ChangeExtension(first.PrefabPath, null) + ".controller";
+                Assert.AreEqual(expectedControllerPath, first.AnimatorControllerPath);
+                var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(expectedControllerPath);
+                Assert.IsNotNull(controller);
+                Assert.AreEqual("Guard", controller.name);
+                AssertControllerHasIdleState(controller);
+                string controllerGuid = AssetDatabase.AssetPathToGUID(expectedControllerPath);
+                controller.AddParameter("ManualParameter", AnimatorControllerParameterType.Float);
+                EditorUtility.SetDirty(controller);
+                AssetDatabase.SaveAssetIfDirty(controller);
 
                 var second = AssembledModelAssetExporter.Export(model, index, source, fromEcm: true, tryHumanoid: true);
                 Assert.IsTrue(second.Succeeded, second.Error);
                 Assert.AreEqual(first.AvatarPath, second.AvatarPath);
                 Assert.AreEqual(avatarGuid, AssetDatabase.AssetPathToGUID(second.AvatarPath));
+                Assert.AreEqual(expectedControllerPath, second.AnimatorControllerPath);
+                Assert.AreEqual(controllerGuid, AssetDatabase.AssetPathToGUID(second.AnimatorControllerPath));
+                Assert.IsTrue(controller.parameters.Any(parameter => parameter.name == "ManualParameter"));
+                AssertControllerHasIdleState(controller);
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(second.PrefabPath);
                 var animator = prefab.GetComponent<Animator>();
+                Assert.IsNotNull(animator);
                 Assert.AreSame(avatar, animator.avatar);
                 Assert.AreSame(controller, animator.runtimeAnimatorController);
-                var legacy = prefab.GetComponent<Animation>();
-                Assert.IsFalse(legacy.enabled);
-                Assert.AreEqual(1, legacy.GetClipCount());
+                Assert.IsNull(prefab.GetComponent<Animation>());
 
                 var native = AssembledModelAssetExporter.Export(model, index, source, fromEcm: true);
                 Assert.IsTrue(native.Succeeded, native.Error);
+                Assert.AreEqual(expectedControllerPath, native.AnimatorControllerPath);
                 var nativePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(native.PrefabPath);
-                Assert.IsNull(nativePrefab.GetComponent<Animator>());
-                Assert.IsTrue(nativePrefab.GetComponent<Animation>().enabled);
+                var nativeAnimator = nativePrefab.GetComponent<Animator>();
+                Assert.IsNotNull(nativeAnimator);
+                Assert.IsNull(nativeAnimator.avatar);
+                Assert.AreSame(controller, nativeAnimator.runtimeAnimatorController);
+                Assert.IsNull(nativePrefab.GetComponent<Animation>());
+                AssertControllerHasIdleState(controller);
             }
             finally { DeleteRigFixture(prefabFolder, model.SourceSmdPath); }
         }
@@ -144,12 +155,27 @@ namespace SilverEcho.ForsakenWorld.Tests
                 Assert.IsTrue(result.Succeeded, result.Error);
                 Assert.IsEmpty(result.AvatarPath);
                 StringAssert.Contains(expectedReason, result.HumanoidFallbackReason);
+                Assert.IsFalse(string.IsNullOrEmpty(result.AnimatorControllerPath));
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(result.PrefabPath);
-                Assert.IsNull(prefab.GetComponent<Animator>());
-                Assert.IsTrue(prefab.GetComponent<Animation>().enabled);
-                Assert.AreEqual(1, prefab.GetComponent<Animation>().GetClipCount());
+                Assert.IsNotNull(prefab.GetComponent<Animator>());
+                Assert.IsNull(prefab.GetComponent<Animation>());
+                var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(result.AnimatorControllerPath);
+                Assert.IsNotNull(controller);
+                AssertControllerHasIdleState(controller);
             }
             finally { DeleteRigFixture(prefabFolder, model.SourceSmdPath); }
+        }
+
+        private static void AssertControllerHasIdleState(AnimatorController controller)
+        {
+            Assert.AreEqual(1, controller.layers.Length);
+            var stateMachine = controller.layers[0].stateMachine;
+            Assert.AreEqual(1, stateMachine.states.Length);
+            var state = stateMachine.states[0].state;
+            Assert.AreEqual("Idle", state.name);
+            Assert.IsNotNull(state.motion);
+            Assert.AreEqual("Idle", state.motion.name);
+            Assert.AreSame(state, stateMachine.defaultState);
         }
 
         private static AssembledModel Biped(string ecmPath, string rig = "upright")

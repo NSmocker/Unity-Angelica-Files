@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using TMPro;
 using UnityEditor;
+using UnityEditor.Animations;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
@@ -1124,6 +1125,30 @@ namespace SilverEcho.ForsakenWorld.Editor
             return count;
         }
 
+        private static string[] GetAnimatorStateNames(string controllerPath)
+        {
+            if (string.IsNullOrEmpty(controllerPath))
+                return Array.Empty<string>();
+            var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(controllerPath);
+            if (controller == null || controller.layers == null)
+                return Array.Empty<string>();
+
+            var names = new List<string>();
+            foreach (var layer in controller.layers)
+            {
+                if (layer.stateMachine == null)
+                    continue;
+                foreach (var child in layer.stateMachine.states)
+                {
+                    var state = child.state;
+                    if (state != null && !string.IsNullOrEmpty(state.name))
+                        names.Add(state.name);
+                }
+            }
+
+            return names.ToArray();
+        }
+
         private static int PlaceModels(
             IList<EcwldModel> models,
             GameObject parent,
@@ -1138,6 +1163,7 @@ namespace SilverEcho.ForsakenWorld.Editor
             var ecmParser = new EcmParser(decoder);
             var prefabs = new Dictionary<string, GameObject>(StringComparer.OrdinalIgnoreCase);
             var documents = new Dictionary<string, EcmDocument>(StringComparer.OrdinalIgnoreCase);
+            var controllers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var model in models)
             {
                 if (sectors != null && !sectors.Contains(model.Pos))
@@ -1280,6 +1306,7 @@ namespace SilverEcho.ForsakenWorld.Editor
                     if (prefab == null) throw new IOException("Model prefab is unavailable after import: " + export.PrefabPath);
                     prefabs[ecmFile.FullPath] = prefab;
                     documents[ecmFile.FullPath] = ecmDoc;
+                    controllers[ecmFile.FullPath] = export.AnimatorControllerPath;
                 }
                 var instance = PrefabUtility.InstantiatePrefab(prefab) as GameObject;
                 if (instance == null)
@@ -1295,6 +1322,9 @@ namespace SilverEcho.ForsakenWorld.Editor
                 meta.ExportId = model.Id;
 
                 var host = instance.AddComponent<WorldModelHost>();
+                string controllerPath;
+                host.ClipNames = GetAnimatorStateNames(
+                    controllers.TryGetValue(ecmFile.FullPath, out controllerPath) ? controllerPath : string.Empty);
                 host.EcmRelativePath = ecmFile.RelativePath;
                 host.ActionName = model.Action ?? string.Empty;
                 var bases = new List<string>();

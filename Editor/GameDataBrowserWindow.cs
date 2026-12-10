@@ -2165,7 +2165,10 @@ namespace SilverEcho.ForsakenWorld.Editor
                     ", clips +" + result.ClipsCreated + "/~" + result.ClipsUpdated +
                     ", materials +" + result.MaterialsCreated + "/~" + result.MaterialsUpdated +
                     ", textures +" + result.TexturesCreated + "/~" + result.TexturesUpdated +
-                    " missing=" + result.TexturesMissing;
+                    " missing=" + result.TexturesMissing +
+                    (string.IsNullOrEmpty(result.AnimatorControllerPath)
+                        ? string.Empty
+                        : ", controller " + result.AnimatorControllerPath);
                 if (!string.IsNullOrEmpty(result.HumanoidFallbackReason))
                     status = "Imported with native animation. " + result.HumanoidFallbackReason + " " + status;
                 foreach (var warning in result.Warnings)
