@@ -62,7 +62,7 @@ namespace SilverEcho.ForsakenWorld
                     if ((area.Flags[y * w + x] & WaterGridVisible) == 0)
                         continue;
                     var v = y * (w + 1) + x;
-                    // Godot: von oben im Uhrzeigersinn
+                    // Godot: clockwise seen from above
                     indices.Add(v);
                     indices.Add(v + w + 1);
                     indices.Add(v + 1);

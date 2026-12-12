@@ -26,9 +26,9 @@ namespace SilverEcho.ForsakenWorld
                 return activeTimeMs;
 
             var tGlobal = activeTimeMs;
-            // A3DGFXKeyPointSet::TickAnimation: повторюється власний keypoint set,
-            // а не весь файл за найдовшим сусіднім елементом. Після RepeatCount
-            // завершений ефект не починається знову через globalLoopTime.
+            // A3DGFXKeyPointSet::TickAnimation: the element's own keypoint set repeats,
+            // not the whole file by the longest neighbouring element. After RepeatCount
+            // a finished effect does not restart through globalLoopTime.
 
             var sinceStart = tGlobal - localStart;
             if (sinceStart < 0f)

@@ -24,6 +24,15 @@ namespace SilverEcho.ForsakenWorld
         public int TypeId { get; set; }
         public int Level { get; set; }
         public int ShowLevel { get; set; }
+        // Monster-only stats (offsets verified in both v70 and v127 layouts).
+        public int Life { get; set; }
+        public int Defence { get; set; }
+        public int Exp { get; set; }
+        public int Attack { get; set; }
+        public int DamageMin { get; set; }
+        public int DamageMax { get; set; }
+        // NPC-only: monster this NPC is linked to (id_src_monster), 0 when unset.
+        public int SrcMonsterId { get; set; }
 
         public string Label =>
             Kind + " #" + Id + " - " + (string.IsNullOrWhiteSpace(Name) ? "(unnamed)" : Name);
@@ -61,6 +70,28 @@ namespace SilverEcho.ForsakenWorld
         public int NumMax { get; set; }
         public string WeaponDesc { get; set; } = string.Empty;
         public string ArmorDesc { get; set; } = string.Empty;
+        // Generic essence fields, present in most item tables (offsets from the
+        // v127 EXP_TYPES layouts; the ones shared with v70 are verified against
+        // the v70 sample file). Empty/0 when the table does not carry the field.
+        public string FileIcon { get; set; } = string.Empty;
+        public string FileModel { get; set; } = string.Empty;
+        public int Price { get; set; }
+        public int ShopPrice { get; set; }
+        public int PileNumMax { get; set; }
+    }
+
+    /// <summary>
+    /// Directory entry for one elements.data table, in file order. Names follow
+    /// the client elementdataman table order (DataTypeName without the DT_ prefix).
+    /// Count is -1 for the variable-size conversation table (index 58, v70 only),
+    /// whose records are not fixed-size.
+    /// </summary>
+    public sealed class ElementTableInfo
+    {
+        public int Index { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public int RecordSize { get; set; }
+        public int Count { get; set; }
     }
 
     public sealed class ElementsDataDocument
@@ -71,6 +102,7 @@ namespace SilverEcho.ForsakenWorld
         public List<ElementCreatureEntry> Monsters { get; } = new List<ElementCreatureEntry>();
         public List<ElementCreatureEntry> Npcs { get; } = new List<ElementCreatureEntry>();
         public List<ElementItemEntry> Items { get; } = new List<ElementItemEntry>();
+        public List<ElementTableInfo> Tables { get; } = new List<ElementTableInfo>();
 
         public ElementItemEntry FindItem(int id)
         {
@@ -141,6 +173,72 @@ namespace SilverEcho.ForsakenWorld
             return result;
         }
 
+        /// <summary>
+        /// Searches item essences by exact ID, exact/partial name and icon/model
+        /// path. Exact matches sort first, then table index and ID. When
+        /// tableIndex is set, only that essence table is searched.
+        /// </summary>
+        public List<ElementItemEntry> FindItems(string query, int? tableIndex = null)
+        {
+            var normalizedQuery = (query ?? string.Empty).Trim();
+            var scored = new List<KeyValuePair<int, ElementItemEntry>>();
+            int numericId;
+            var hasNumericId = int.TryParse(normalizedQuery, out numericId);
+
+            foreach (var entry in Items)
+            {
+                if (entry == null)
+                    continue;
+                if (tableIndex.HasValue && entry.TableIndex != tableIndex.Value)
+                    continue;
+
+                var score = ScoreItem(entry, normalizedQuery, hasNumericId, numericId);
+                if (score >= 0)
+                    scored.Add(new KeyValuePair<int, ElementItemEntry>(score, entry));
+            }
+
+            scored.Sort((a, b) =>
+            {
+                var byScore = a.Key.CompareTo(b.Key);
+                if (byScore != 0)
+                    return byScore;
+                var byTable = a.Value.TableIndex.CompareTo(b.Value.TableIndex);
+                if (byTable != 0)
+                    return byTable;
+                return a.Value.Id.CompareTo(b.Value.Id);
+            });
+
+            var result = new List<ElementItemEntry>(scored.Count);
+            foreach (var item in scored)
+                result.Add(item.Value);
+            return result;
+        }
+
+        private static int ScoreItem(
+            ElementItemEntry entry,
+            string query,
+            bool hasNumericId,
+            int numericId)
+        {
+            if (query.Length == 0)
+                return 0;
+            if (hasNumericId && entry.Id == numericId)
+                return 0;
+
+            var name = entry.Name ?? string.Empty;
+            if (string.Equals(name, query, StringComparison.OrdinalIgnoreCase))
+                return 1;
+            if (name.StartsWith(query, StringComparison.OrdinalIgnoreCase))
+                return 2;
+            if (name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                return 3;
+            if ((entry.FileIcon ?? string.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                (entry.FileModel ?? string.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                return 4;
+
+            return -1;
+        }
+
         private static int Score(
             ElementCreatureEntry entry,
             string query,
@@ -173,12 +271,13 @@ namespace SilverEcho.ForsakenWorld
     }
 
     /// <summary>
-    /// Reads creature tables (MONSTER_ESSENCE, NPC_ESSENCE) and, for v70,
-    /// item essence rows from Angelica <c>elements.data</c>. The layouts below
-    /// cover the v70 file in PW146RUUnpackedAssets and the v127 layout described
-    /// by PW_ClientSource (items are only extracted for v70, whose field
-    /// offsets are verified). Other tables are skipped by their fixed record
-    /// sizes, following elementdataman::load_data and the sELedit table order.
+    /// Reads creature tables (MONSTER_ESSENCE, NPC_ESSENCE) and item essence
+    /// rows from Angelica <c>elements.data</c>, plus a directory of every table
+    /// in the file. Field offsets come from the v127 EXP_TYPES layouts in
+    /// PW_ClientSource (pack 4); tables whose v70/v127 record sizes match share
+    /// those offsets, and shared offsets are verified against the v70 sample
+    /// file. Other tables are skipped by their fixed record sizes, following
+    /// elementdataman::load_data and the sELedit table order.
     /// </summary>
     public sealed class ElementsDataParser
     {
@@ -187,6 +286,39 @@ namespace SilverEcho.ForsakenWorld
         private const int SkilltomeTableIndex = 20;
         private const int ConversationTableIndex = 58;
         private const int FacepillTableIndex = 89;
+
+        // Display names in file order (elementdataman DataTypeName minus DT_INVALID
+        // and the DT_ prefix), indices 0..89 as stored in a v70 file. The first
+        // 58 names also cover the tables a v127 file carries in this parser.
+        private static readonly string[] TableNames =
+        {
+            "Equipment Addon", "Weapon Major Type", "Weapon Sub Type", "Weapon Essence",
+            "Armor Major Type", "Armor Sub Type", "Armor Essence", "Decoration Major Type",
+            "Decoration Sub Type", "Decoration Essence", "Medicine Major Type", "Medicine Sub Type",
+            "Medicine Essence", "Material Major Type", "Material Sub Type", "Material Essence",
+            "Damagerune Sub Type", "Damagerune Essence", "Armorrune Sub Type", "Armorrune Essence",
+            "Skilltome Sub Type", "Skilltome Essence", "Flysword Essence", "Wingmanwing Essence",
+            "Townscroll Essence", "Unionscroll Essence", "Revivescroll Essence", "Element Essence",
+            "Taskmatter Essence", "Tossmatter Essence", "Projectile Type", "Projectile Essence",
+            "Quiver Sub Type", "Quiver Essence", "Stone Sub Type", "Stone Essence",
+            "Monster Addon", "Monster Type", "Monster Essence", "NPC Talk Service",
+            "NPC Sell Service", "NPC Buy Service", "NPC Repair Service", "NPC Install Service",
+            "NPC Uninstall Service", "NPC Task In Service", "NPC Task Out Service", "NPC Task Matter Service",
+            "NPC Skill Service", "NPC Heal Service", "NPC Transmit Service", "NPC Transport Service",
+            "NPC Proxy Service", "NPC Storage Service", "NPC Make Service", "NPC Decompose Service",
+            "NPC Type", "NPC Essence", "Talk Proc", "Face Texture Essence",
+            "Face Shape Essence", "Face Emotion Type", "Face Expression Essence", "Face Hair Essence",
+            "Face Moustache Essence", "Colorpicker Essence", "Customize Data Essence", "Recipe Major Type",
+            "Recipe Sub Type", "Recipe Essence", "Enemy Faction Config", "Character Class Config",
+            "Param Adjust Config", "Player Action Info Config", "Taskdice Essence", "Tasknormalmatter Essence",
+            "Face Faling Essence", "Player Level Exp Config", "Mine Type", "Mine Essence",
+            "NPC Identify Service", "Fashion Major Type", "Fashion Sub Type", "Fashion Essence",
+            "Faceticket Major Type", "Faceticket Sub Type", "Faceticket Essence", "Facepill Major Type",
+            "Facepill Sub Type", "Facepill Essence"
+        };
+
+        private static string TableDisplayName(int table) =>
+            table >= 0 && table < TableNames.Length ? TableNames[table] : "Table " + table;
 
         private readonly GfxTextDecoder textDecoder;
 
@@ -225,6 +357,13 @@ namespace SilverEcho.ForsakenWorld
                     SkipExporterBlock(reader);
                 if (table == ConversationTableIndex)
                 {
+                    document.Tables.Add(new ElementTableInfo
+                    {
+                        Index = table,
+                        Name = TableDisplayName(table),
+                        RecordSize = 0,
+                        Count = -1 // variable-size talk_proc records
+                    });
                     SkipConversation(reader, bytes);
                     continue;
                 }
@@ -245,11 +384,19 @@ namespace SilverEcho.ForsakenWorld
                         " bytes) exceeds the remaining file size.");
                 }
 
+                document.Tables.Add(new ElementTableInfo
+                {
+                    Index = table,
+                    Name = TableDisplayName(table),
+                    RecordSize = recordSize,
+                    Count = (int)count
+                });
+
                 if (table == MonsterTableIndex)
                     ReadMonsters(reader, document, (int)count, recordSize);
                 else if (table == NpcTableIndex)
                     ReadNpcs(reader, document, (int)count, recordSize);
-                else if (document.Version == 70 && IsItemTable(table))
+                else if (IsItemTable(table, document.Version))
                     ReadItems(reader, document, table, (int)count, recordSize);
                 else if (payloadBytes > 0)
                     reader.Skip((int)payloadBytes);
@@ -302,21 +449,66 @@ namespace SilverEcho.ForsakenWorld
             reader.Skip(length);
         }
 
-        private static bool IsItemTable(int table)
+        // Item essence tables decoded below. Offsets come from the v127 EXP_TYPES
+        // layouts (client PW_ClientSource, CCommon/ExpTypes.h, pack 4); every
+        // table listed for both versions has the same record size in v70 and
+        // v127, and the shared field offsets are verified against the v70
+        // sample file. Flysword only matches the v127 sizes; taskdice and
+        // facepill only exist in the v70 tail this parser reads.
+        private static bool IsItemTable(int table, int version)
         {
-            return table == 3 || table == 6 || table == 9 || table == 12 || table == 15 ||
-                table == 27 || table == 33 || table == 35 || table == 74 || table == FacepillTableIndex;
+            switch (table)
+            {
+                case 3:  // WEAPON_ESSENCE
+                case 6:  // ARMOR_ESSENCE
+                case 9:  // DECORATION_ESSENCE
+                case 12: // MEDICINE_ESSENCE
+                case 15: // MATERIAL_ESSENCE
+                case 17: // DAMAGERUNE_ESSENCE
+                case 19: // ARMORRUNE_ESSENCE
+                case 21: // SKILLTOME_ESSENCE
+                case 23: // WINGMANWING_ESSENCE
+                case 24: // TOWNSCROLL_ESSENCE
+                case 25: // UNIONSCROLL_ESSENCE
+                case 26: // REVIVESCROLL_ESSENCE
+                case 27: // ELEMENT_ESSENCE
+                case 28: // TASKMATTER_ESSENCE
+                case 29: // TOSSMATTER_ESSENCE
+                case 31: // PROJECTILE_ESSENCE
+                case 33: // QUIVER_ESSENCE
+                case 35: // STONE_ESSENCE
+                    return true;
+                case 22: // FLYSWORD_ESSENCE (v127 record layout only)
+                    return version == 127;
+                case 74: // TASKDICE_ESSENCE (v70 tail)
+                    return version == 70;
+                case FacepillTableIndex: // FACEPILL_ESSENCE (v70 tail)
+                    return version == 70;
+                default:
+                    return false;
+            }
         }
 
         private static int ItemNameOffset(int table)
         {
             switch (table)
             {
-                case 27:
-                case 74:
+                case 22: // FLYSWORD: id + name
+                case 23: // WINGMANWING
+                case 24: // TOWNSCROLL
+                case 25: // UNIONSCROLL
+                case 26: // REVIVESCROLL
+                case 27: // ELEMENT_ESSENCE
+                case 28: // TASKMATTER
+                case 29: // TOSSMATTER
+                case 74: // TASKDICE_ESSENCE
                     return 4;
-                case 33:
-                case 35:
+                case 17: // DAMAGERUNE: id + sub type + name
+                case 19: // ARMORRUNE
+                case 21: // SKILLTOME
+                case 31: // PROJECTILE: id + type + name
+                case 33: // QUIVER_ESSENCE
+                case 35: // STONE_ESSENCE
                     return 8;
                 default:
                     return 12;
@@ -351,6 +543,11 @@ namespace SilverEcho.ForsakenWorld
                         entry.DamageMax = ReadInt32At(reader, start + 636);
                         entry.MagicDamageMin = ReadInt32At(reader, start + 640);
                         entry.MagicDamageMax = ReadInt32At(reader, start + 648);
+                        entry.FileModel = ReadGbkAt(reader, start + 80, 128);
+                        entry.FileIcon = ReadGbkAt(reader, start + 464, 128);
+                        entry.Price = ReadInt32At(reader, start + 676);
+                        entry.ShopPrice = ReadInt32At(reader, start + 680);
+                        entry.PileNumMax = ReadInt32At(reader, start + 1412);
                         break;
                     case 6: // ARMOR_ESSENCE
                         entry.MajorTypeId = ReadInt32At(reader, start + 4);
@@ -362,6 +559,10 @@ namespace SilverEcho.ForsakenWorld
                         entry.DefenceMax = ReadInt32At(reader, start + 408);
                         for (var m = 0; m < 5; m++)
                             entry.MagicDefences[m] = ReadInt32At(reader, start + 412 + m * 8);
+                        entry.FileIcon = ReadGbkAt(reader, start + 236, 128);
+                        entry.Price = ReadInt32At(reader, start + 492);
+                        entry.ShopPrice = ReadInt32At(reader, start + 496);
+                        entry.PileNumMax = ReadInt32At(reader, start + 1116);
                         break;
                     case 9: // DECORATION_ESSENCE
                         entry.MajorTypeId = ReadInt32At(reader, start + 4);
@@ -376,6 +577,11 @@ namespace SilverEcho.ForsakenWorld
                         entry.DefenceMax = ReadInt32At(reader, start + 516);
                         for (var m = 0; m < 5; m++)
                             entry.MagicDefences[m] = ReadInt32At(reader, start + 520 + m * 8);
+                        entry.FileModel = ReadGbkAt(reader, start + 76, 128);
+                        entry.FileIcon = ReadGbkAt(reader, start + 332, 128);
+                        entry.Price = ReadInt32At(reader, start + 584);
+                        entry.ShopPrice = ReadInt32At(reader, start + 588);
+                        entry.PileNumMax = ReadInt32At(reader, start + 1160);
                         break;
                     case 12: // MEDICINE_ESSENCE
                         entry.RequireLevel = ReadInt32At(reader, start + 332);
@@ -384,23 +590,118 @@ namespace SilverEcho.ForsakenWorld
                         entry.HpAddTime = ReadInt32At(reader, start + 344);
                         entry.MpAddTotal = ReadInt32At(reader, start + 348);
                         entry.MpAddTime = ReadInt32At(reader, start + 352);
+                        entry.FileIcon = ReadGbkAt(reader, start + 204, 128);
+                        entry.Price = ReadInt32At(reader, start + 356);
+                        entry.ShopPrice = ReadInt32At(reader, start + 360);
+                        entry.PileNumMax = ReadInt32At(reader, start + 364);
                         break;
                     case 15: // MATERIAL_ESSENCE
                         entry.MajorTypeId = ReadInt32At(reader, start + 4);
                         entry.SubTypeId = ReadInt32At(reader, start + 8);
+                        entry.FileIcon = ReadGbkAt(reader, start + 204, 128);
+                        entry.Price = ReadInt32At(reader, start + 332);
+                        entry.ShopPrice = ReadInt32At(reader, start + 336);
+                        entry.PileNumMax = ReadInt32At(reader, start + 356);
                         break;
                     case 27: // ELEMENT_ESSENCE
                         entry.Level = ReadInt32At(reader, start + 324);
+                        entry.FileIcon = ReadGbkAt(reader, start + 196, 128);
+                        entry.Price = ReadInt32At(reader, start + 328);
+                        entry.ShopPrice = ReadInt32At(reader, start + 332);
+                        entry.PileNumMax = ReadInt32At(reader, start + 336);
                         break;
                     case 33: // QUIVER_ESSENCE
                         entry.SubTypeId = ReadInt32At(reader, start + 4);
                         entry.NumMin = ReadInt32At(reader, start + 332);
                         entry.NumMax = ReadInt32At(reader, start + 336);
+                        entry.FileIcon = ReadGbkAt(reader, start + 200, 128);
                         break;
                     case 35: // STONE_ESSENCE
                         entry.SubTypeId = ReadInt32At(reader, start + 4);
+                        entry.Level = ReadInt32At(reader, start + 328);
                         entry.WeaponDesc = ReadWideAt(reader, start + 360, 32);
                         entry.ArmorDesc = ReadWideAt(reader, start + 392, 32);
+                        entry.FileIcon = ReadGbkAt(reader, start + 200, 128);
+                        entry.Price = ReadInt32At(reader, start + 336);
+                        entry.ShopPrice = ReadInt32At(reader, start + 340);
+                        entry.PileNumMax = ReadInt32At(reader, start + 424);
+                        break;
+                    case 17: // DAMAGERUNE_ESSENCE
+                        entry.SubTypeId = ReadInt32At(reader, start + 4);
+                        entry.FileIcon = ReadGbkAt(reader, start + 200, 128);
+                        entry.Price = ReadInt32At(reader, start + 332);
+                        entry.ShopPrice = ReadInt32At(reader, start + 336);
+                        entry.PileNumMax = ReadInt32At(reader, start + 352);
+                        break;
+                    case 19: // ARMORRUNE_ESSENCE
+                        entry.SubTypeId = ReadInt32At(reader, start + 4);
+                        entry.FileIcon = ReadGbkAt(reader, start + 200, 128);
+                        entry.Price = ReadInt32At(reader, start + 588);
+                        entry.ShopPrice = ReadInt32At(reader, start + 592);
+                        entry.PileNumMax = ReadInt32At(reader, start + 612);
+                        break;
+                    case 21: // SKILLTOME_ESSENCE
+                        entry.SubTypeId = ReadInt32At(reader, start + 4);
+                        entry.FileIcon = ReadGbkAt(reader, start + 200, 128);
+                        entry.Price = ReadInt32At(reader, start + 328);
+                        entry.ShopPrice = ReadInt32At(reader, start + 332);
+                        entry.PileNumMax = ReadInt32At(reader, start + 336);
+                        break;
+                    case 22: // FLYSWORD_ESSENCE (v127 layout)
+                        entry.FileModel = ReadGbkAt(reader, start + 68, 128);
+                        entry.FileIcon = ReadGbkAt(reader, start + 452, 128);
+                        entry.Price = ReadInt32At(reader, start + 580);
+                        entry.ShopPrice = ReadInt32At(reader, start + 584);
+                        entry.Level = ReadInt32At(reader, start + 588);
+                        entry.PileNumMax = ReadInt32At(reader, start + 764);
+                        break;
+                    case 23: // WINGMANWING_ESSENCE
+                        entry.FileModel = ReadGbkAt(reader, start + 68, 128);
+                        entry.FileIcon = ReadGbkAt(reader, start + 324, 128);
+                        entry.Price = ReadInt32At(reader, start + 452);
+                        entry.ShopPrice = ReadInt32At(reader, start + 456);
+                        entry.RequireLevel = ReadInt32At(reader, start + 460);
+                        entry.PileNumMax = ReadInt32At(reader, start + 476);
+                        break;
+                    case 24: // TOWNSCROLL_ESSENCE
+                    case 25: // UNIONSCROLL_ESSENCE
+                        entry.FileIcon = ReadGbkAt(reader, start + 196, 128);
+                        entry.Price = ReadInt32At(reader, start + 328);
+                        entry.ShopPrice = ReadInt32At(reader, start + 332);
+                        entry.PileNumMax = ReadInt32At(reader, start + 336);
+                        break;
+                    case 26: // REVIVESCROLL_ESSENCE
+                        entry.FileIcon = ReadGbkAt(reader, start + 196, 128);
+                        entry.CoolTimeMs = ReadInt32At(reader, start + 328);
+                        entry.Price = ReadInt32At(reader, start + 332);
+                        entry.ShopPrice = ReadInt32At(reader, start + 336);
+                        entry.PileNumMax = ReadInt32At(reader, start + 340);
+                        break;
+                    case 28: // TASKMATTER_ESSENCE
+                        entry.FileIcon = ReadGbkAt(reader, start + 68, 128);
+                        entry.PileNumMax = ReadInt32At(reader, start + 196);
+                        break;
+                    case 29: // TOSSMATTER_ESSENCE
+                        entry.FileModel = ReadGbkAt(reader, start + 68, 128);
+                        entry.FileIcon = ReadGbkAt(reader, start + 324, 128);
+                        entry.RequireLevel = ReadInt32At(reader, start + 844);
+                        entry.DamageMin = ReadInt32At(reader, start + 848);
+                        entry.DamageMax = ReadInt32At(reader, start + 856);
+                        entry.Price = ReadInt32At(reader, start + 868);
+                        entry.ShopPrice = ReadInt32At(reader, start + 872);
+                        entry.PileNumMax = ReadInt32At(reader, start + 876);
+                        break;
+                    case 31: // PROJECTILE_ESSENCE
+                        entry.SubTypeId = ReadInt32At(reader, start + 4);
+                        entry.FileModel = ReadGbkAt(reader, start + 72, 128);
+                        entry.FileIcon = ReadGbkAt(reader, start + 328, 128);
+                        entry.Price = ReadInt32At(reader, start + 856);
+                        entry.ShopPrice = ReadInt32At(reader, start + 860);
+                        entry.PileNumMax = ReadInt32At(reader, start + 880);
+                        break;
+                    case 74: // TASKDICE_ESSENCE
+                        entry.FileIcon = ReadGbkAt(reader, start + 196, 128);
+                        entry.PileNumMax = ReadInt32At(reader, start + 488);
                         break;
                     case FacepillTableIndex: // FACEPILL_ESSENCE
                         entry.MajorTypeId = ReadInt32At(reader, start + 4);
@@ -433,6 +734,12 @@ namespace SilverEcho.ForsakenWorld
             return ReadWideFixedString(reader, byteCount);
         }
 
+        private string ReadGbkAt(BinaryDataReader reader, int offset, int byteCount)
+        {
+            reader.Seek(offset);
+            return ReadGbkFixedString(reader, byteCount);
+        }
+
         private void ReadMonsters(
             BinaryDataReader reader,
             ElementsDataDocument document,
@@ -441,6 +748,7 @@ namespace SilverEcho.ForsakenWorld
         {
             for (var i = 0; i < count; i++)
             {
+                var start = reader.Position;
                 var entry = new ElementCreatureEntry
                 {
                     Kind = ElementCreatureKind.Monster,
@@ -455,9 +763,19 @@ namespace SilverEcho.ForsakenWorld
                 entry.Level = reader.ReadInt32LittleEndian();
                 entry.ShowLevel = reader.ReadInt32LittleEndian();
 
-                var consumed = 552;
-                if (recordSize > consumed)
-                    reader.Skip(recordSize - consumed);
+                // Combat stats share these offsets in the v70 (1556-byte) and
+                // v127 (1664-byte) records; the layouts diverge only after them.
+                if (recordSize >= 628)
+                {
+                    entry.Life = ReadInt32At(reader, start + 556);
+                    entry.Defence = ReadInt32At(reader, start + 560);
+                    entry.Exp = ReadInt32At(reader, start + 588);
+                    entry.Attack = ReadInt32At(reader, start + 612);
+                    entry.DamageMin = ReadInt32At(reader, start + 620);
+                    entry.DamageMax = ReadInt32At(reader, start + 624);
+                }
+
+                reader.Seek(start + recordSize);
                 document.Monsters.Add(entry);
             }
         }
@@ -481,6 +799,14 @@ namespace SilverEcho.ForsakenWorld
                 entry.FileModel = ReadGbkFixedString(reader, 128);
 
                 var consumed = 208;
+                reader.Skip(4); // tax_rate
+                consumed += 4;
+                if (recordSize >= consumed + 4)
+                {
+                    entry.SrcMonsterId = reader.ReadInt32LittleEndian();
+                    consumed += 4;
+                }
+
                 if (recordSize > consumed)
                     reader.Skip(recordSize - consumed);
                 document.Npcs.Add(entry);

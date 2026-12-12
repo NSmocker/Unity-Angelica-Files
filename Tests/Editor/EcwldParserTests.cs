@@ -164,7 +164,7 @@ namespace SilverEcho.ForsakenWorld.Tests
             var bad = BuildEcwld(version: 13, duplicateSecondBlock: false);
             bad[0] = (byte)'X';
             var error = Assert.Throws<InvalidDataException>(() => CreateParser().Parse(bad, "bad.ecwld"));
-            StringAssert.Contains("Szenen", error.Message);
+            StringAssert.Contains("scene file", error.Message);
 
             var unsupported = BuildEcwld(version: 20, duplicateSecondBlock: false);
             error = Assert.Throws<InvalidDataException>(() => CreateParser().Parse(unsupported, "v20.ecwld"));

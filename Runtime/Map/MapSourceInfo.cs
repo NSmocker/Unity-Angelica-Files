@@ -7,20 +7,20 @@ using UnityEditor;
 namespace SilverEcho.ForsakenWorld
 {
     /// <summary>
-    /// Прикріплюється до кореня імпортованої мапи.
-    /// Зберігає посилання на оригінальні файли, щоб можна було зберегти зміни назад.
+    /// Attached to the root of an imported map.
+    /// Stores references to the original files so changes can be saved back.
     /// </summary>
     [AddComponentMenu("Angelica 2.x/Map Source Info")]
     public class MapSourceInfo : MonoBehaviour
     {
         [Header("Original Game Data Paths")]
-        [Tooltip("Повний шлях до .trn2 файлу")]
+        [Tooltip("Full path to the .trn2 file")]
         public string Trn2FullPath;
 
-        [Tooltip("Повний шлях до .ecwld файлу (якщо є)")]
+        [Tooltip("Full path to the .ecwld file (if any)")]
         public string EcwldFullPath;
 
-        [Tooltip("Повний шлях до .ecbsd файлу (якщо є)")]
+        [Tooltip("Full path to the .ecbsd file (if any)")]
         public string EcbsdFullPath;
 
         [Header("Import Info")]

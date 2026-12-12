@@ -142,7 +142,7 @@ namespace SilverEcho.ForsakenWorld.Tests
         [Test]
         public void BindingReplacesSelfPositionAndPreservesOwnScale()
         {
-            // Native GetCurKeyPoint замінює Pos/Dir, не множить scale target.
+            // Native GetCurKeyPoint replaces Pos/Dir and does not multiply the target scale.
             var p = PointParams(false);
             var sim = new GfxParticleSim(p, OneKp(KeypointWithSelfOffset()), null);
             sim.BindEleSampler = activeMs => Pose(activeMs * 0.001f, 2f);

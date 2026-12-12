@@ -153,8 +153,8 @@ namespace SilverEcho.ForsakenWorld
             boundTransformTarget = target == this ? null : target;
         }
 
-        // A3DGFXElement::GetCurKeyPoint: BindEle замінює позицію й орієнтацію,
-        // зберігаючи власні колір і масштаб. Обмеження захищає від циклів у файлі.
+        // A3DGFXElement::GetCurKeyPoint: BindEle replaces the position and orientation,
+        // keeping its own color and scale. The limit guards against cycles in the file.
         public GfxKeypointState EvaluateBoundKeypoint(float activeMs, int depth = 0)
         {
             var t = IsEndless ? activeMs : GfxKeypointEval.ElementTime(activeMs,

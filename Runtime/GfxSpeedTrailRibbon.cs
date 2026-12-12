@@ -50,15 +50,15 @@ namespace SilverEcho.ForsakenWorld
             var fadeSec = Math.Max(0.001f, p.FadeLength * segLifeSec);
             var headT = currentTSec;
             var tailT = currentTSec - segLifeSec;
-            // Семплюємо живий хвіст, а не всю тривалість GFX. Для TimeSpan=-1
-            // LocalTotal == LocalStart: старий розрахунок згортав рух у 1 мкс.
+            // Sample the live tail, not the whole GFX duration. For TimeSpan=-1
+            // LocalTotal == LocalStart: the old calculation collapsed the motion to 1 µs.
             var sampleStart = Math.Max(0f, tailT);
             var sampleEnd = currentTSec;
 
             var org1 = p.OrgPos1 ?? GfxMath.Vec3Zero();
             var org2 = p.OrgPos2 ?? GfxMath.Vec3Zero();
-            // A3DTrail::AddTrailSeg: масштаб змінює відстань між краями,
-            // а не центр OrgPos. Обертання застосовується для кожного семпла.
+            // A3DTrail::AddTrailSeg: scale changes the distance between the edges,
+            // not the OrgPos center. Rotation is applied for each sample.
             var edgeCenter = GfxMath.Scale3(GfxMath.Add3(org1, org2), 0.5f);
             var edgeHalf = GfxMath.Scale3(GfxMath.Sub3(org2, org1), 0.5f);
 

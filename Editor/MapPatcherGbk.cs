@@ -34,7 +34,7 @@ namespace SilverEcho.ForsakenWorld.Editor
                     {
                         stream.WriteByte((byte)(code >> 8)); stream.WriteByte((byte)code);
                     }
-                    else throw new InvalidDataException("Символ «" + c + "» у шляху не підтримується кодуванням гри GBK.");
+                    else throw new InvalidDataException("Character «" + c + "» in the path is not supported by the game GBK encoding.");
                 }
                 return stream.ToArray();
             }

@@ -15,12 +15,12 @@ namespace SilverEcho.ForsakenWorld.Editor
         private const string PrefRoot = "ForsakenWorld.Aui.Root";
         private const string PrefLang = "ForsakenWorld.Aui.Lang";
 
-        private static readonly string[] LanguageLabels = { "Deutsch", "Englisch", "Französisch", "Root / PW", "Русский" };
+        private static readonly string[] LanguageLabels = { "German", "English", "French", "Root / PW", "Russian" };
         private static readonly string[] LanguageCodes = { "Deu", "Eng", "Franz", "", "Rus" };
 
         private string rootPath = string.Empty;
         private int languageIndex;
-        private int layoutFilter; // 0=Alle, 1..Layouts, last=Ohne Liste
+        private int layoutFilter; // 0=All, 1..Layouts, last=Without layout
         private string search = string.Empty;
         private string status = "Choose game data root and language.";
         private Vector2 scroll;
@@ -171,9 +171,9 @@ namespace SilverEcho.ForsakenWorld.Editor
 
         private string[] BuildLayoutLabels()
         {
-            var list = new List<string> { "Alle" };
+            var list = new List<string> { "All" };
             list.AddRange(AngelicaUi.Layouts);
-            list.Add("Ohne Liste");
+            list.Add("Without layout");
             return list.ToArray();
         }
 

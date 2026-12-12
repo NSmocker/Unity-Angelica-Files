@@ -108,7 +108,7 @@ namespace SilverEcho.ForsakenWorld.Editor
         {
             if (!File.Exists(path))
             {
-                Warn("Bild " + Path.GetFileName(path) + " nicht in den Spieldaten (surfaces)");
+                Warn("Image " + Path.GetFileName(path) + " is not in the game data (surfaces)");
                 return null;
             }
             try
@@ -122,13 +122,13 @@ namespace SilverEcho.ForsakenWorld.Editor
                     return TerrainTextureBuilder.Readback(imported.Texture,
                         imported.Texture.width, imported.Texture.height, true);
 
-                Warn("Bild " + Path.GetFileName(path) + " nicht lesbar" +
+                Warn("Image " + Path.GetFileName(path) + " is not readable" +
                      (string.IsNullOrEmpty(imported.Error) ? "" : (": " + imported.Error)));
                 return null;
             }
             catch (Exception e)
             {
-                Warn("Bild " + Path.GetFileName(path) + " nicht lesbar: " + e.Message);
+                Warn("Image " + Path.GetFileName(path) + " is not readable: " + e.Message);
                 return null;
             }
         }

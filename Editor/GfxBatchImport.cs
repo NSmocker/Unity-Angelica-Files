@@ -7,7 +7,7 @@ using UnityEngine;
 namespace SilverEcho.ForsakenWorld.Editor
 {
     /// <summary>
-    /// Godot tool menu «GFX Ausführen» (<c>gfx_importer.gd</c>): load every .gfx under
+    /// Godot tool menu «GFX Run» (<c>gfx_importer.gd</c>): load every .gfx under
     /// <c>Assets/ForsakenWorld/GFX_Load</c> (folder nodes mirrored) into the open scene
     /// on a grid (20×20, 30 per row). Uses <see cref="GfxSceneBuilder"/> for parity
     /// with browser instantiate. Library resolve for containers still needs GameDataIndex
@@ -20,15 +20,15 @@ namespace SilverEcho.ForsakenWorld.Editor
         public const float SpawnSpacingZ = 20f;
         public const int ItemsPerRow = 30;
 
-        [MenuItem("Tools/Angelica 2.x/GFX Ausführen")]
+        [MenuItem("Tools/Angelica 2.x/GFX Run")]
         public static void Ausfuehren()
         {
             var absolute = ToAbsolute(LoadDirAsset);
             if (!Directory.Exists(absolute))
             {
                 Debug.Log(
-                    "GFX Ausführen: " + LoadDirAsset +
-                    " fehlt. Zu ladende .gfx dort ablegen (wie Godot res://GFX_Load/).");
+                    "GFX Run: " + LoadDirAsset +
+                    " is missing. Place the .gfx files to load there (like Godot res://GFX_Load/).");
                 return;
             }
 
@@ -36,7 +36,7 @@ namespace SilverEcho.ForsakenWorld.Editor
             CollectGfx(absolute, absolute, files);
             if (files.Count == 0)
             {
-                Debug.Log("GFX Ausführen: keine .gfx in " + LoadDirAsset);
+                Debug.Log("GFX Run: no .gfx in " + LoadDirAsset);
                 return;
             }
 
@@ -44,7 +44,7 @@ namespace SilverEcho.ForsakenWorld.Editor
             if (root == null)
             {
                 root = new GameObject("GFX_Batch");
-                Undo.RegisterCreatedObjectUndo(root, "GFX Ausführen root");
+                Undo.RegisterCreatedObjectUndo(root, "GFX Run root");
             }
 
             var pathToNode = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase)
@@ -64,7 +64,7 @@ namespace SilverEcho.ForsakenWorld.Editor
                 }
                 catch (Exception ex)
                 {
-                    Debug.LogWarning("GFX Ausführen: GameDataIndex failed: " + ex.Message);
+                    Debug.LogWarning("GFX Run: GameDataIndex failed: " + ex.Message);
                 }
             }
 
@@ -108,20 +108,20 @@ namespace SilverEcho.ForsakenWorld.Editor
                         catch (Exception ex)
                         {
                             Debug.LogWarning(
-                                "GFX Ausführen: read failed " + rel + ": " + ex.Message);
+                                "GFX Run: read failed " + rel + ": " + ex.Message);
                             continue;
                         }
 
                         var document = new GfxParser().Parse(bytes);
                         if (document == null)
                         {
-                            Debug.LogWarning("GFX Ausführen: parse failed " + rel);
+                            Debug.LogWarning("GFX Run: parse failed " + rel);
                             continue;
                         }
                         var built = GfxSceneBuilder.Build(document, partName, full, index);
                         if (built == null || built.Root == null)
                         {
-                            Debug.LogWarning("GFX Ausführen: build failed " + rel);
+                            Debug.LogWarning("GFX Run: build failed " + rel);
                             continue;
                         }
 
@@ -131,7 +131,7 @@ namespace SilverEcho.ForsakenWorld.Editor
                             (counter % ItemsPerRow) * SpawnSpacingX,
                             0f,
                             (counter / ItemsPerRow) * SpawnSpacingZ);
-                        Undo.RegisterCreatedObjectUndo(built.Root, "GFX Ausführen");
+                        Undo.RegisterCreatedObjectUndo(built.Root, "GFX Run");
                         pathToNode[currentPath] = built.Root.transform;
                         counter++;
                     }
@@ -139,15 +139,15 @@ namespace SilverEcho.ForsakenWorld.Editor
                     {
                         var folder = new GameObject(partName);
                         folder.transform.SetParent(parent, false);
-                        Undo.RegisterCreatedObjectUndo(folder, "GFX Ausführen folder");
+                        Undo.RegisterCreatedObjectUndo(folder, "GFX Run folder");
                         pathToNode[currentPath] = folder.transform;
                     }
                 }
             }
 
             Debug.Log(
-                "GFX Ausführen: Import abgeschlossen (" + counter +
-                " Dateien aus " + LoadDirAsset + ").");
+                "GFX Run: import finished (" + counter +
+                " files from " + LoadDirAsset + ").");
         }
 
         private static void CollectGfx(string rootAbs, string dir, List<string> into)

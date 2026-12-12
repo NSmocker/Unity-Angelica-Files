@@ -379,7 +379,7 @@ namespace SilverEcho.ForsakenWorld.Editor
                 !TryResolveBeside(trn2File, mapName + ".ecbsd", out bsdFile))
             {
                 result.MissingBsdFile = true;
-                result.Warnings.Add(mapName + ".ecbsd fehlt oder ist keine Block-Datei: Wasser fehlt, alle Gebäude im Ordner");
+                result.Warnings.Add(mapName + ".ecbsd is missing or is not a block file: water is missing, all buildings in the folder");
                 return bundle;
             }
 
@@ -405,7 +405,7 @@ namespace SilverEcho.ForsakenWorld.Editor
                     if (index.TryResolve(candidate, out var f, out _) ||
                         index.TryResolve(name.Replace('\\', '/'), out f, out _, true))
                         return File.ReadAllBytes(f.FullPath);
-                    throw new FileNotFoundException(name + " nicht gefunden, Wasser fehlt");
+                    throw new FileNotFoundException(name + " not found, water is missing");
                 }
 
                 return File.ReadAllBytes(resolved);
@@ -923,16 +923,16 @@ namespace SilverEcho.ForsakenWorld.Editor
                         if (texResult.Texture != null)
                             sharedMat.SetTexture("_NormalMap", texResult.Texture);
                         else if (!string.IsNullOrEmpty(texResult.Error))
-                            result.Warnings.Add("Wasser-Normalmap: " + texResult.Error);
+                            result.Warnings.Add("Water normal map: " + texResult.Error);
                     }
                     catch (Exception e) when (
                         e is IOException || e is InvalidOperationException || e is NotSupportedException)
                     {
-                        result.Warnings.Add("Wasser-Normalmap: " + e.Message);
+                        result.Warnings.Add("Water normal map: " + e.Message);
                     }
                 }
                 else
-                    result.Warnings.Add("Wasser-Normalmap " + WaterNormalMap + " nicht in den Spieldaten");
+                    result.Warnings.Add("Water normal map " + WaterNormalMap + " is not in the game data");
             }
 
             var count = 0;
@@ -1460,7 +1460,7 @@ namespace SilverEcho.ForsakenWorld.Editor
                 // Show the tree base name (badtree.spt → "badtree") on the fallback label.
                 var label = WorldTreeObjBuilder.ExtractBaseName(sptPath);
                 if (label.Length == 0)
-                    label = "дерефа"; // Original placeholder label for records without a base name.
+                    label = "tree"; // Placeholder label for records without a base name.
 
                 var go = new GameObject(label);
                 go.transform.SetParent(parent.transform, false);
@@ -1531,7 +1531,7 @@ namespace SilverEcho.ForsakenWorld.Editor
                     var full = Path.Combine(index.Root, rel.Replace('/', Path.DirectorySeparatorChar));
                     if (!File.Exists(full))
                     {
-                        result.Warnings.Add("Sound sfx\\" + sound.Path + " nicht in den Spieldaten");
+                        result.Warnings.Add("Sound sfx\\" + sound.Path + " is not in the game data");
                         continue;
                     }
                 }
@@ -1540,7 +1540,7 @@ namespace SilverEcho.ForsakenWorld.Editor
                 // Godot angelica_world._sound: map ambience is wav-only.
                 if (!string.Equals(Path.GetExtension(pathForCheck), ".wav", StringComparison.OrdinalIgnoreCase))
                 {
-                    result.Warnings.Add("Sound " + sound.Path + ": nur .wav wird unterstützt");
+                    result.Warnings.Add("Sound " + sound.Path + ": only .wav is supported");
                     continue;
                 }
 
@@ -1664,7 +1664,7 @@ namespace SilverEcho.ForsakenWorld.Editor
                     heightSource, index, decoder, result.Warnings, heightSectors);
             }
             else
-                result.Warnings.Add("Gras: kein .trn2, Höhe aus dem Gras-Zentrum.");
+                result.Warnings.Add("Grass: no .trn2, height from the grass center.");
 
             PrefetchGrassTextures(grassAreas, world, index, decoder);
             var grassRoot = new GameObject("Grass");
@@ -1677,7 +1677,7 @@ namespace SilverEcho.ForsakenWorld.Editor
                 Progress(showProgress, "Grass " + area.ExportId, 0.9f);
                 if (area.TypeId >= (uint)world.Document.GrassTypes.Count)
                 {
-                    result.Warnings.Add("Gras " + area.ExportId + ": Typ " + area.TypeId + " fehlt.");
+                    result.Warnings.Add("Grass " + area.ExportId + ": type " + area.TypeId + " is missing.");
                     continue;
                 }
 
@@ -1702,7 +1702,7 @@ namespace SilverEcho.ForsakenWorld.Editor
                 if (template == null)
                 {
                     template = GrassMeshBuilder.FallbackCard();
-                    result.Warnings.Add("Gras " + area.ExportId + ": Ersatzkarte statt .mox.");
+                    result.Warnings.Add("Grass " + area.ExportId + ": fallback card instead of .mox.");
                 }
 
                 float fallbackY = area.Center != null && area.Center.Length > 1 ? area.Center[1] : 0f;

@@ -37,13 +37,13 @@ namespace SilverEcho.ForsakenWorld
             var document = new EcbsdDocument { SourcePath = sourceName ?? string.Empty };
             if (data.Length < BsdHeaderEnd)
             {
-                document.Warnings.Add(sourceName + " fehlt oder ist keine Block-Datei");
+                document.Warnings.Add(sourceName + " is missing or is not a block file");
                 return document;
             }
 
             if (data[0] != (byte)'M' || data[1] != (byte)'O' || data[2] != (byte)'X' || data[3] != (byte)'B')
             {
-                document.Warnings.Add(sourceName + " fehlt oder ist keine Block-Datei");
+                document.Warnings.Add(sourceName + " is missing or is not a block file");
                 return document;
             }
 
@@ -52,7 +52,7 @@ namespace SilverEcho.ForsakenWorld
             var magic = reader.ReadUInt32LittleEndian();
             if (magic != BsdfMagic)
             {
-                document.Warnings.Add(sourceName + " fehlt oder ist keine Block-Datei");
+                document.Warnings.Add(sourceName + " is missing or is not a block file");
                 return document;
             }
 
@@ -150,7 +150,7 @@ namespace SilverEcho.ForsakenWorld
                     if (waterIndex.TryGetValue(pair.Key, out repaired))
                         index = repaired;
 
-                    var dat = GetBsData(document, sub, dats, loadBsData, "Wasser");
+                    var dat = GetBsData(document, sub, dats, loadBsData, "water");
                     if (dat == null || index < 0 || index >= dat.Offsets.Count)
                         continue;
 
@@ -182,7 +182,7 @@ namespace SilverEcho.ForsakenWorld
             catch (Exception e) when (
                 e is IOException || e is UnauthorizedAccessException || e is ArgumentException)
             {
-                document.Warnings.Add(name + " nicht gefunden, " + what + " fehlt (" + e.Message + ")");
+                document.Warnings.Add(name + " not found, " + what + " is missing (" + e.Message + ")");
                 dats[sub] = null;
                 return null;
             }
@@ -190,7 +190,7 @@ namespace SilverEcho.ForsakenWorld
             dat = bytes == null || bytes.Length < 16 ? null : ReadBsData(bytes, name);
             dats[sub] = dat;
             if (dat == null)
-                document.Warnings.Add(name + " nicht gefunden, " + what + " fehlt");
+                document.Warnings.Add(name + " not found, " + what + " is missing");
             return dat;
         }
 
@@ -258,7 +258,7 @@ namespace SilverEcho.ForsakenWorld
 
             foreach (var entry in grasses)
             {
-                var dat = GetBsData(document, entry.Key, dats, loadBsData, "Gras/Wasser");
+                var dat = GetBsData(document, entry.Key, dats, loadBsData, "grass/water");
                 if (dat == null || !dat.Chunked)
                     continue;
 
@@ -286,8 +286,8 @@ namespace SilverEcho.ForsakenWorld
                 grassIndex[grass.Key] = water.Value;
                 waterIndex[water.Key] = grass.Value;
                 document.Warnings.Add(
-                    "Gras " + grass.Key + " / Wasser " + water.Key + ": Datenindex " + grass.Value + " und " +
-                    water.Value + " in " + dat.Name + " vertauscht, repariert");
+                    "Grass " + grass.Key + " / Water " + water.Key + ": data indexes " + grass.Value + " and " +
+                    water.Value + " in " + dat.Name + " are swapped, repaired");
             }
         }
 
@@ -329,7 +329,7 @@ namespace SilverEcho.ForsakenWorld
                 var record = document.Version >= 7 ? 36 : 24;
                 if (off < 0 || off + record > data.Length)
                 {
-                    document.Warnings.Add("Gras " + pair.Key + ": Datensatz abgeschnitten");
+                    document.Warnings.Add("Grass " + pair.Key + ": record truncated");
                     continue;
                 }
 
@@ -355,7 +355,7 @@ namespace SilverEcho.ForsakenWorld
                 var expected = GrassBitLength(area.Columns, area.Rows);
                 if (area.GridSize <= 0f || expected < 0)
                 {
-                    document.Warnings.Add("Gras " + pair.Key + ": ungültiges Raster");
+                    document.Warnings.Add("Grass " + pair.Key + ": invalid grid");
                     continue;
                 }
 
@@ -363,7 +363,7 @@ namespace SilverEcho.ForsakenWorld
                 {
                     if (reader.Remaining < expected)
                     {
-                        document.Warnings.Add("Gras " + pair.Key + ": Bits abgeschnitten");
+                        document.Warnings.Add("Grass " + pair.Key + ": bits truncated");
                         continue;
                     }
 
@@ -389,17 +389,17 @@ namespace SilverEcho.ForsakenWorld
         {
             if (loadBsData == null || area.SubTerrain < 0 || area.SubTerrain >= document.BsDataNames.Count)
             {
-                document.Warnings.Add("Gras " + area.ExportId + ": BSData fehlt");
+                document.Warnings.Add("Grass " + area.ExportId + ": BSData is missing");
                 return null;
             }
 
-            var dat = GetBsData(document, area.SubTerrain, dats, loadBsData, "Gras");
+            var dat = GetBsData(document, area.SubTerrain, dats, loadBsData, "grass");
             if (dat == null)
                 return null;
 
             if (area.DataIndex < 0 || area.DataIndex >= dat.Offsets.Count)
             {
-                document.Warnings.Add("Gras " + area.ExportId + ": Datenindex fehlt");
+                document.Warnings.Add("Grass " + area.ExportId + ": data index is missing");
                 return null;
             }
 
@@ -421,7 +421,7 @@ namespace SilverEcho.ForsakenWorld
             {
                 if (offset < 0 || offset + (long)expected > bytes.Length)
                 {
-                    warnings.Add("Gras " + exportId + ": Bits abgeschnitten");
+                    warnings.Add("Grass " + exportId + ": bits truncated");
                     return null;
                 }
 
@@ -432,7 +432,7 @@ namespace SilverEcho.ForsakenWorld
 
             if (offset < 0 || offset + 8 > bytes.Length)
             {
-                warnings.Add("Gras " + exportId + ": Bits abgeschnitten");
+                warnings.Add("Grass " + exportId + ": bits truncated");
                 return null;
             }
 
@@ -440,15 +440,15 @@ namespace SilverEcho.ForsakenWorld
             var origin = BitConverter.ToInt32(bytes, offset + 4);
             if (origin != expected)
             {
-                var hint = IsWaterBlob(dat, dat.Offsets.IndexOf(offset)) ? " (Datenindex zeigt auf Wasser)" : string.Empty;
-                warnings.Add("Gras " + exportId + ": Datenblock hat " + origin + " statt " + expected + " Bytes" + hint);
+                var hint = IsWaterBlob(dat, dat.Offsets.IndexOf(offset)) ? " (data index points to water)" : string.Empty;
+                warnings.Add("Grass " + exportId + ": data block has " + origin + " instead of " + expected + " bytes" + hint);
                 return null;
             }
 
             var size = dat.Compressed ? comp : expected;
             if (size <= 0 || offset + 8L + size > bytes.Length)
             {
-                warnings.Add("Gras " + exportId + ": Bits abgeschnitten");
+                warnings.Add("Grass " + exportId + ": bits truncated");
                 return null;
             }
 
@@ -462,7 +462,7 @@ namespace SilverEcho.ForsakenWorld
             }
             catch (InvalidDataException e)
             {
-                warnings.Add("Gras " + exportId + ": " + e.Message);
+                warnings.Add("Grass " + exportId + ": " + e.Message);
                 return null;
             }
         }
@@ -489,7 +489,7 @@ namespace SilverEcho.ForsakenWorld
         {
             if (bytes == null || offset < 0 || offset + 8 > bytes.Length)
             {
-                warnings.Add("Gras " + exportId + ": Bits abgeschnitten");
+                warnings.Add("Grass " + exportId + ": bits truncated");
                 return null;
             }
 
@@ -507,7 +507,7 @@ namespace SilverEcho.ForsakenWorld
                 }
                 catch (InvalidDataException e)
                 {
-                    warnings.Add("Gras " + exportId + ": " + e.Message);
+                    warnings.Add("Grass " + exportId + ": " + e.Message);
                     return null;
                 }
             }
@@ -519,7 +519,7 @@ namespace SilverEcho.ForsakenWorld
                 return raw;
             }
 
-            warnings.Add("Gras " + exportId + ": Bits abgeschnitten");
+            warnings.Add("Grass " + exportId + ": bits truncated");
             return null;
         }
 
@@ -577,7 +577,7 @@ namespace SilverEcho.ForsakenWorld
             var ver = BitConverter.ToUInt32(bytes, offset);
             if (ver < WaterMinVersion)
             {
-                warnings.Add("Wasser " + fallbackId + ": Version 0x" + ver.ToString("X") + " wird nicht unterstützt");
+                warnings.Add("Water " + fallbackId + ": version 0x" + ver.ToString("X") + " is not supported");
                 return null;
             }
 

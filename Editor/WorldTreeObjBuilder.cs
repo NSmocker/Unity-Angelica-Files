@@ -10,7 +10,7 @@ namespace SilverEcho.ForsakenWorld.Editor
 {
     /// <summary>
     /// Builds trees from the unpacked OBJ tree export (B:\Git\PW146RUUnpackedAssets\trees)
-    /// instead of the previous "дерефа" TextMeshPro placeholder. .ecwld tree types store
+    /// instead of the previous text placeholder. .ecwld tree types store
     /// .spt paths (e.g. "trees\badtree.spt"); the unpacked client ships one folder with
     /// per-tree OBJ parts (&lt;base&gt;_Branch / &lt;base&gt;_Fronds / &lt;base&gt;_Leaves /
     /// &lt;base&gt;_Leaves_Centers .obj), shared defaultbark.dds / compositemap.dds and a

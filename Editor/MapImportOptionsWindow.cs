@@ -7,9 +7,9 @@ using SilverEcho.ForsakenWorld;
 namespace SilverEcho.ForsakenWorld.Editor
 {
     /// <summary>
-    /// Діалогове вікно, яке з'являється при імпорті мапи через Game Data Browser.
-    /// Дозволяє вибрати, які сектори ландшафту (sub-terrain) імпортувати.
-    /// Drag & Drop цей вікно ігнорує.
+    /// Dialog window shown when importing a map through the Game Data Browser.
+    /// Lets the user choose which landscape sectors (sub-terrains) to import.
+    /// Drag & Drop ignores this window.
     /// </summary>
     public class MapImportOptionsWindow : EditorWindow
     {
@@ -38,11 +38,11 @@ namespace SilverEcho.ForsakenWorld.Editor
             window.onComplete = onComplete;
             window.selectedSectors = new bool[terrainDoc.Subs.Length];
             for (int i = 0; i < window.selectedSectors.Length; i++)
-                window.selectedSectors[i] = true; // за замовчуванням вибрано всі
+                window.selectedSectors[i] = true; // all selected by default
 
             window.ShowUtility();
             window.Focus();
-            // onComplete буде викликано при натисканні "Import Selected Sectors"
+            // onComplete is called when "Import Selected Sectors" is pressed
         }
 
         private void OnGUI()

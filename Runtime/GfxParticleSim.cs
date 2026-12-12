@@ -871,8 +871,8 @@ namespace SilverEcho.ForsakenWorld
             var enPosEff = en.Pos;
             if (boundBirth != null)
             {
-                // A3DGFXElement::GetCurKeyPoint замінює тільки Pos/Dir.
-                // A3DParticleSystemEx::TickAnimation застосовує власний kp scale.
+                // A3DGFXElement::GetCurKeyPoint replaces only Pos/Dir.
+                // A3DParticleSystemEx::TickAnimation applies its own kp scale.
                 eeWorld = scaleNoOff ? boundBirth.Pos : GfxMath.Scale3(boundBirth.Pos, eeScale);
                 eeRot = boundBirth.Rot;
             }

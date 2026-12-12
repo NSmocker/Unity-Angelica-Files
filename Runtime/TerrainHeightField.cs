@@ -53,7 +53,7 @@ namespace SilverEcho.ForsakenWorld
             catch (Exception e) when (e is IOException || e is InvalidDataException || e is UnauthorizedAccessException)
             {
                 if (warnings != null)
-                    warnings.Add("Gras: Terrainhöhe nicht lesbar (" + e.Message + ")");
+                    warnings.Add("Grass: terrain height is not readable (" + e.Message + ")");
                 return null;
             }
 
@@ -72,7 +72,7 @@ namespace SilverEcho.ForsakenWorld
                 if (!index.TryResolve(path, out file, out _))
                 {
                     if (warnings != null)
-                        warnings.Add("Gras: " + path + " fehlt, Höhe aus dem Gras-Zentrum.");
+                        warnings.Add("Grass: " + path + " is missing, height from the grass center.");
                     continue;
                 }
 
@@ -85,7 +85,7 @@ namespace SilverEcho.ForsakenWorld
                 catch (Exception e) when (e is IOException || e is InvalidDataException || e is UnauthorizedAccessException)
                 {
                     if (warnings != null)
-                        warnings.Add("Gras: " + path + " (" + e.Message + ")");
+                        warnings.Add("Grass: " + path + " (" + e.Message + ")");
                 }
             }
 

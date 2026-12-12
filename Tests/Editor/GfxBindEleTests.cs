@@ -157,8 +157,8 @@ namespace SilverEcho.ForsakenWorld.Tests
                 var follower = restored.transform.GetChild(1).GetComponent<GfxSpriteDriver>();
                 Assert.IsTrue(follower.BindEleActive);
                 Assert.AreEqual(250f, follower.BindEleStartMs);
-                // A3DGFXElement::GetCurKeyPoint замінює transform на стан target.
-                // (1250-250) % 500 == 0: власний рух follower не підміняє binding.
+                // A3DGFXElement::GetCurKeyPoint replaces transform with the target state.
+                // (1250-250) % 500 == 0: the follower's own motion does not override the binding.
                 Assert.IsNotNull(follower.BoundTransformTarget);
                 Assert.AreEqual(0f, follower.transform.localPosition.x, 0.00001f);
             }

@@ -4,8 +4,8 @@ using UnityEngine;
 
 namespace SilverEcho.ForsakenWorld
 {
-    // Перенесення A3DTrail::AddTrailSeg/TickAnimation та TrailList.cpp.
-    // Зберігаємо семпли фактичних тіків, зокрема історію руху батька при Bind=0.
+    // Port of A3DTrail::AddTrailSeg/TickAnimation and TrailList.cpp.
+    // Stores samples of actual ticks, including the parent motion history when Bind=0.
     internal sealed class GfxTrailHistory
     {
         struct Entry { public Vector3 A, B; public float Life; public Color Color; }
@@ -66,7 +66,7 @@ namespace SilverEcho.ForsakenWorld
                 }
                 previousRotation = worldQ; previousPosition = worldPos; previousKey = keyIndex;
                 previousTime = timeMs;
-                // LineTrailList використовує кільцевий буфер на 256 записів.
+                // LineTrailList uses a 256-entry ring buffer.
                 if (p.SplineMode != 1 && entries.Count > 256)
                 {
                     int remove = entries.Count - 256;
@@ -102,8 +102,8 @@ namespace SilverEcho.ForsakenWorld
                     float u = p.UReverse ? 1 - side : side;
                     float w = p.VReverse ? 1 - portion : portion;
                     u = u * sheet.ScaleU + sheet.OffsetU; w = w * sheet.ScaleV + sheet.OffsetV;
-                    // D3D9 має початок UV згори; Unity Texture2D — знизу.
-                    // Перетворення після native UVExchg, включно з atlas/scroll.
+                    // D3D9 starts UV at the top; Unity Texture2D at the bottom.
+                    // Conversion after native UVExchg, including atlas/scroll.
                     data.Uvs[v * 2] = p.UvExchange ? w : u;
                     data.Uvs[v * 2 + 1] = 1f - (p.UvExchange ? u : w);
                     data.Colors[v * 4] = e.Color.r; data.Colors[v * 4 + 1] = e.Color.g; data.Colors[v * 4 + 2] = e.Color.b;

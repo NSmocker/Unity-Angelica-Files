@@ -30,12 +30,12 @@ namespace SilverEcho.ForsakenWorld
             if (data == null)
                 throw new ArgumentNullException(nameof(data));
             if (data.Length < HeaderSize)
-                throw new InvalidDataException(sourceName + ": keine Szenen-Datei (truncated).");
+                throw new InvalidDataException(sourceName + ": not a scene file (truncated).");
 
             var reader = new BinaryDataReader(data, sourceName);
             var magic = reader.ReadUInt32LittleEndian();
             if (magic != EcwdMagic)
-                throw new InvalidDataException(sourceName + ": keine Szenen-Datei");
+                throw new InvalidDataException(sourceName + ": not a scene file");
 
             var version = reader.ReadUInt32LittleEndian();
             if (!SoundSizeByVersion.ContainsKey(version))
@@ -47,7 +47,7 @@ namespace SilverEcho.ForsakenWorld
             if (numBlock < 0)
                 throw new InvalidDataException(sourceName + ": negative block count");
             if (HeaderSize + (long)numBlock * 4 > data.Length)
-                throw new InvalidDataException(sourceName + ": Block-Tabelle abgeschnitten");
+                throw new InvalidDataException(sourceName + ": block table truncated");
 
             reader.Seek(36);
             var treeOffset = reader.ReadUInt32LittleEndian();
@@ -99,7 +99,7 @@ namespace SilverEcho.ForsakenWorld
             {
                 var p = (int)blockOffsets[i];
                 if (p < 0 || p + BlockInfoSize > data.Length)
-                    throw new InvalidDataException(sourceName + ": Block " + i + " außerhalb der Datei");
+                    throw new InvalidDataException(sourceName + ": Block " + i + " is outside the file");
 
                 reader.Seek(p);
                 reader.Skip(4); // row/col WORDs
@@ -160,7 +160,7 @@ namespace SilverEcho.ForsakenWorld
                 for (var k = 0; k < counts[5]; k++)
                 {
                     if (reader.Remaining < EffectSize + 4)
-                        throw new InvalidDataException(sourceName + ": Block " + i + " abgeschnitten");
+                        throw new InvalidDataException(sourceName + ": Block " + i + " truncated");
                     var effect = new EcwldEffect
                     {
                         Id = reader.ReadUInt32LittleEndian(),
@@ -182,7 +182,7 @@ namespace SilverEcho.ForsakenWorld
                 for (var k = 0; k < counts[6]; k++)
                 {
                     if (reader.Remaining < (version == 12 ? 40 : EcModelSize) + 8)
-                        throw new InvalidDataException(sourceName + ": Block " + i + " abgeschnitten");
+                        throw new InvalidDataException(sourceName + ": Block " + i + " truncated");
                     var model = new EcwldModel
                     {
                         Id = reader.ReadUInt32LittleEndian(),
@@ -203,7 +203,7 @@ namespace SilverEcho.ForsakenWorld
                 for (var k = 0; k < counts[9]; k++)
                 {
                     if (reader.Remaining < soundSize + 4)
-                        throw new InvalidDataException(sourceName + ": Block " + i + " abgeschnitten");
+                        throw new InvalidDataException(sourceName + ": Block " + i + " truncated");
                     var sound = new EcwldSound
                     {
                         Id = reader.ReadUInt32LittleEndian(),

@@ -45,7 +45,7 @@ namespace SilverEcho.ForsakenWorld
             if (expected < 0 || area.Bits.Length < expected)
             {
                 if (warnings != null)
-                    warnings.Add("Gras " + area.ExportId + ": Bits haben die falsche Länge.");
+                    warnings.Add("Grass " + area.ExportId + ": bits have the wrong length.");
                 return chunks;
             }
 
@@ -99,7 +99,7 @@ namespace SilverEcho.ForsakenWorld
             }
 
             if (truncated && warnings != null)
-                warnings.Add("Gras " + area.ExportId + ": mehr als " + MaxBladesPerArea + " Halme, Rest ausgelassen.");
+                warnings.Add("Grass " + area.ExportId + ": more than " + MaxBladesPerArea + " blades, the rest was skipped.");
             foreach (var pair in buckets)
                 Flush(chunks, type, template, pair.Value, pair.Key);
             return chunks;

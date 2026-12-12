@@ -50,8 +50,8 @@ namespace SilverEcho.ForsakenWorld
             var zTest = zEnable && !gfx2dRender;
             if (mat.HasProperty("_ZWrite"))
                 mat.SetFloat("_ZWrite", 0f);
-            // A3DGFXRenderSlot.cpp:573: прозорі GFX не записують глибину.
-            // ZEnable керує перевіркою, а не записом у depth buffer.
+            // A3DGFXRenderSlot.cpp:573: transparent GFX do not write depth.
+            // ZEnable controls the test, not depth-buffer writes.
             if (mat.HasProperty("_ZTest"))
                 mat.SetFloat("_ZTest", zTest
                     ? (float)CompareFunction.LessEqual

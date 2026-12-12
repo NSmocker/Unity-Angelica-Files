@@ -40,27 +40,27 @@ namespace SilverEcho.ForsakenWorld.Editor
                 throw new ArgumentNullException("inputs/decoder/encodePath");
             var r = new PwMapCursor(world, "ECWLD");
             if (r.U32() != 0x45435744 || r.U32() != 12)
-                throw new InvalidDataException("Map Patcher підтримує PW ECWLD версії 12.");
+                throw new InvalidDataException("Map Patcher supports PW ECWLD version 12.");
             float width = r.Float(), length = r.Float(), blockSize = r.Float();
             int grid = r.Count(), count = r.Count(), rows = r.Count(), cols = r.Count();
             if (width <= 0 || length <= 0 || blockSize <= 0 || grid == 0 || count == 0 ||
                 (long)rows * cols != count || Math.Abs(width - cols * blockSize) > 0.01f ||
                 Math.Abs(length - rows * blockSize) > 0.01f)
-                throw new InvalidDataException("Некоректна сітка блоків ECWLD.");
+                throw new InvalidDataException("Invalid ECWLD block grid.");
             uint treeOffset = r.U32(), grassOffset = r.U32();
             int treeTypes = r.Count(), grassTypes = r.Count();
             if (r.U32() != 0)
-                throw new InvalidDataException("Підтримуються карти ElementEditor; формат Home editor не підтримується.");
+                throw new InvalidDataException("ElementEditor maps are supported; the Home editor format is not supported.");
             r.Seek(116);
             if ((long)count * 4 > r.Remaining)
-                throw new InvalidDataException("Обрізана таблиця блоків ECWLD.");
+                throw new InvalidDataException("Truncated ECWLD block table.");
             var offsets = new int[count];
             for (int i = 0; i < count; i++) offsets[i] = r.Offset();
             int tableEnd = r.Position;
 
             var bsd = new PwMapCursor(sharedData, "ECBSD");
             if (bsd.U32() != 0x42584f4d || bsd.U32() != 0x42534446 || bsd.U32() != 12)
-                throw new InvalidDataException("Map Patcher підтримує MOXB/ECBSD версії 12.");
+                throw new InvalidDataException("Map Patcher supports MOXB/ECBSD version 12.");
             int subCount = bsd.Count();
             bsd.Seek(76);
             for (int i = 0; i < subCount; i++) bsd.StringBytes();
@@ -72,11 +72,11 @@ namespace SilverEcho.ForsakenWorld.Editor
             uint maxId = 0;
             for (int i = 0; i < count; i++)
             {
-                if (offsets[i] < tableEnd) throw new InvalidDataException("Блок перекриває заголовок ECWLD.");
+                if (offsets[i] < tableEnd) throw new InvalidDataException("Block overlaps the ECWLD header.");
                 r.Seek(offsets[i]);
                 var block = new Block { Start = r.Position, Row = r.U16(), Column = r.U16() };
                 if (block.Row != i / cols || block.Column != i % cols)
-                    throw new InvalidDataException("Індекс блока не відповідає його рядку/стовпцю.");
+                    throw new InvalidDataException("Block index does not match its row/column.");
                 var counts = new int[10];
                 for (int k = 0; k < counts.Length; k++) counts[k] = r.Count();
                 block.OrnamentCount = counts[3];
@@ -98,14 +98,14 @@ namespace SilverEcho.ForsakenWorld.Editor
             Array.Sort(sorted, (a, b) => a.Start.CompareTo(b.Start));
             for (int i = 1; i < sorted.Length; i++)
                 if (sorted[i - 1].End > sorted[i].Start)
-                    throw new InvalidDataException("Блоки ECWLD перекриваються.");
+                    throw new InvalidDataException("ECWLD blocks overlap.");
             // These tables are retained byte-for-byte; validate their strings and ranges first.
             ValidateTypeTable(world, treeOffset, treeTypes, 0, 2, tableEnd, sorted);
             ValidateTypeTable(world, grassOffset, grassTypes, 24, 1, tableEnd, sorted);
             foreach (var pair in ornamentRefs)
             {
                 if (pair.Value < bsdDataStart || pair.Value > int.MaxValue)
-                    throw new InvalidDataException("Некоректне посилання Litmodel у ECBSD.");
+                    throw new InvalidDataException("Invalid Litmodel reference in ECBSD.");
                 bsd.Seek((int)pair.Value);
                 bsd.Skip(40);
                 knownPaths.Add(NormalizePath(decoder.DecodeGbk(bsd.StringBytes())));
@@ -118,12 +118,12 @@ namespace SilverEcho.ForsakenWorld.Editor
                 bw.Write(sharedData);
                 foreach (var input in inputs)
                 {
-                    if (input == null) throw new InvalidDataException("Порожній запис Litmodel.");
+                    if (input == null) throw new InvalidDataException("Empty Litmodel record.");
                     string path = NormalizePath(input.RelativePath);
                     if (knownPaths.Contains(path)) { result.Skipped++; continue; }
                     byte[] pathBytes = encodePath(path);
                     if (pathBytes.Length == 0 || pathBytes.Length >= 260 || decoder.DecodeGbk(pathBytes) != path)
-                        throw new InvalidDataException("Шлях не можна без втрат записати у GBK: " + path);
+                        throw new InvalidDataException("Path cannot be written to GBK losslessly: " + path);
                     var model = PwLitmodelPlacement.Read(input.Bmd, path);
                     var touched = new List<Block>();
                     foreach (var block in blocks)
@@ -136,8 +136,8 @@ namespace SilverEcho.ForsakenWorld.Editor
                             touched.Add(block);
                     }
                     if (touched.Count == 0)
-                        throw new InvalidDataException("Litmodel розташований поза картою: " + path);
-                    if (maxId == uint.MaxValue) throw new InvalidDataException("Вичерпано export ID карти.");
+                        throw new InvalidDataException("Litmodel is located outside the map: " + path);
+                    if (maxId == uint.MaxValue) throw new InvalidDataException("Map export IDs are exhausted.");
                     uint id = ++maxId;
                     uint offset = checked((uint)outputBsd.Position);
                     WriteVector(bw, model.Pos);
@@ -181,35 +181,35 @@ namespace SilverEcho.ForsakenWorld.Editor
 
         public static string NormalizePath(string path)
         {
-            if (string.IsNullOrWhiteSpace(path)) throw new InvalidDataException("Вкажіть шлях Litmodel.");
+            if (string.IsNullOrWhiteSpace(path)) throw new InvalidDataException("Specify a Litmodel path.");
             path = path.Trim().Replace('/', '\\');
             if (path.StartsWith("\\", StringComparison.Ordinal) || path.IndexOfAny(new[] { ':', '\0', '*', '?', '"', '<', '>', '|' }) >= 0)
-                throw new InvalidDataException("Потрібен відносний шлях: " + path);
+                throw new InvalidDataException("A relative path is required: " + path);
             foreach (string part in path.Split('\\'))
                 if (part.Length == 0 || part == "." || part == ".." || part.EndsWith(".", StringComparison.Ordinal) || part.EndsWith(" ", StringComparison.Ordinal))
-                    throw new InvalidDataException("Некоректна частина шляху: " + path);
+                    throw new InvalidDataException("Invalid path component: " + path);
             if (!path.EndsWith(".bmd", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Вкажіть файл Litmodel з розширенням .bmd: " + path);
+                throw new InvalidDataException("Specify a Litmodel file with the .bmd extension: " + path);
             return path;
         }
 
         private static void ReadRefs(PwMapCursor r, int count, ref uint maxId, Dictionary<uint, uint> refs)
         {
-            if ((long)count * 8 > r.Remaining) throw new InvalidDataException("Обрізаний список посилань.");
+            if ((long)count * 8 > r.Remaining) throw new InvalidDataException("Truncated reference list.");
             for (int i = 0; i < count; i++)
             {
                 uint id = r.U32(), offset = r.U32();
                 maxId = Math.Max(maxId, id);
                 if (refs == null) continue;
                 if (refs.TryGetValue(id, out uint old) && old != offset)
-                    throw new InvalidDataException("Litmodel ID посилається на різні записи ECBSD.");
+                    throw new InvalidDataException("Litmodel ID refers to different ECBSD records.");
                 refs[id] = offset;
             }
         }
 
         private static void ReadObjects(PwMapCursor r, int count, int size, int strings, ref uint maxId)
         {
-            if ((long)count * (size + 4 * strings) > r.Remaining) throw new InvalidDataException("Обрізаний список об'єктів.");
+            if ((long)count * (size + 4 * strings) > r.Remaining) throw new InvalidDataException("Truncated object list.");
             for (int i = 0; i < count; i++)
             {
                 maxId = Math.Max(maxId, r.U32());
@@ -222,17 +222,17 @@ namespace SilverEcho.ForsakenWorld.Editor
             int strings, int tableEnd, Block[] blocks)
         {
             if (count == 0) return;
-            if (offset < tableEnd || offset > int.MaxValue) throw new InvalidDataException("Некоректна таблиця типів.");
-            var r = new PwMapCursor(data, "Таблиця типів");
+            if (offset < tableEnd || offset > int.MaxValue) throw new InvalidDataException("Invalid type table.");
+            var r = new PwMapCursor(data, "Type table");
             r.Seek((int)offset);
-            if ((long)count * (fixedSize + strings * 4) > r.Remaining) throw new InvalidDataException("Обрізана таблиця типів.");
+            if ((long)count * (fixedSize + strings * 4) > r.Remaining) throw new InvalidDataException("Truncated type table.");
             for (int i = 0; i < count; i++)
             {
                 r.Skip(fixedSize);
                 for (int j = 0; j < strings; j++) r.StringBytes();
             }
             foreach (var b in blocks)
-                if (offset < b.End && r.Position > b.Start) throw new InvalidDataException("Таблиця типів перекриває блок.");
+                if (offset < b.End && r.Position > b.Start) throw new InvalidDataException("Type table overlaps a block.");
         }
 
         private static void WriteVector(BinaryWriter writer, float[] vector)
@@ -254,12 +254,12 @@ namespace SilverEcho.ForsakenWorld.Editor
         }
         public void Seek(int offset)
         {
-            if (offset < 0 || offset > data.Length) throw new InvalidDataException(name + ": offset поза файлом.");
+            if (offset < 0 || offset > data.Length) throw new InvalidDataException(name + ": offset is outside the file.");
             Position = offset;
         }
         public void Skip(long count)
         {
-            if (count < 0 || count > Remaining) throw new InvalidDataException(name + ": обрізані дані на " + Position);
+            if (count < 0 || count > Remaining) throw new InvalidDataException(name + ": truncated data at " + Position);
             Position += (int)count;
         }
         public byte Byte() { Skip(1); return data[Position - 1]; }
@@ -268,7 +268,7 @@ namespace SilverEcho.ForsakenWorld.Editor
         public int Count()
         {
             uint value = U32();
-            if (value > int.MaxValue) throw new InvalidDataException(name + ": від'ємний лічильник.");
+            if (value > int.MaxValue) throw new InvalidDataException(name + ": negative count.");
             return (int)value;
         }
         public int Offset() => Count();
@@ -276,7 +276,7 @@ namespace SilverEcho.ForsakenWorld.Editor
         {
             Skip(4);
             float value = BitConverter.ToSingle(data, Position - 4);
-            if (float.IsNaN(value) || float.IsInfinity(value)) throw new InvalidDataException(name + ": некоректне число.");
+            if (float.IsNaN(value) || float.IsInfinity(value)) throw new InvalidDataException(name + ": invalid number.");
             return value;
         }
         public float[] Vector() => new[] { Float(), Float(), Float() };

@@ -32,7 +32,7 @@ namespace SilverEcho.ForsakenWorld.Editor
             {
                 EditorUtility.DisplayDialog(
                     "Rebuild map sectors",
-                    "Префабів Sector_*.prefab у папках Sectors не знайдено.",
+                    "No Sector_*.prefab prefabs were found in Sectors folders.",
                     "OK");
                 return;
             }
@@ -42,11 +42,11 @@ namespace SilverEcho.ForsakenWorld.Editor
                 .ToArray();
             if (!EditorUtility.DisplayDialog(
                     "Rebuild map sectors",
-                    "Знайдено " + sectors.Count + " префаб(ів) секторів у:\n" + string.Join("\n", folders) +
-                    "\n\nЛітмоделі будуть збережені як спільні FBX з Lit-шейдером поточного пайплайну, " +
-                    "по одному сектору. Завершений сектор одразу пишеться на диск. " +
-                    "BMD всередині проєкту видаляються лише якщо всі моделі збереглись і текстури прив'язались. " +
-                    "Оригінальні файли гри не змінюються.",
+                    "Found " + sectors.Count + " sector prefab(s) in:\n" + string.Join("\n", folders) +
+                    "\n\nLitmodels will be saved as shared FBX files with the current pipeline Lit shader, " +
+                    "one sector at a time. Each finished sector is written to disk immediately. " +
+                    "Project-internal BMDs are deleted only if all models were saved and textures were linked. " +
+                    "Original game files are not changed.",
                     "Rebuild",
                     "Cancel"))
                 return;
@@ -69,12 +69,12 @@ namespace SilverEcho.ForsakenWorld.Editor
                 EditorUtility.ClearProgressBar();
             }
 
-            var message = "Секторів: " + report.Sectors +
-                "\nМоделей: " + report.Models +
-                "\nІнстансів: " + report.Instances +
-                "\nВидалено BMD: " + report.DeletedBmds;
+            var message = "Sectors: " + report.Sectors +
+                "\nModels: " + report.Models +
+                "\nInstances: " + report.Instances +
+                "\nDeleted BMDs: " + report.DeletedBmds;
             if (report.KeptBmds.Count != 0)
-                message += "\nЗалишено BMD (ще є посилання): " + report.KeptBmds.Count;
+                message += "\nKept BMDs (still referenced): " + report.KeptBmds.Count;
             if (report.Errors.Count != 0)
                 message += "\n\n" + string.Join("\n", report.Errors.Take(12));
             EditorUtility.DisplayDialog("Rebuild map sectors", message, "OK");
@@ -111,7 +111,7 @@ namespace SilverEcho.ForsakenWorld.Editor
             for (var offset = 0; offset < sectorPrefabs.Count && !cancelled; offset += SectorBatchSize)
             {
                 var count = Math.Min(SectorBatchSize, sectorPrefabs.Count - offset);
-                var label = "Сектори " + (offset + 1) + "–" + (offset + count) + " з " + sectorPrefabs.Count;
+                var label = "Sectors " + (offset + 1) + "–" + (offset + count) + " of " + sectorPrefabs.Count;
                 if (showProgress && EditorUtility.DisplayCancelableProgressBar(
                         "Rebuild map sectors", label, (float)offset / sectorPrefabs.Count))
                 {
@@ -153,14 +153,14 @@ namespace SilverEcho.ForsakenWorld.Editor
             if (cancelled)
             {
                 report.Ready = false;
-                report.Errors.Add("Скасовано після " + rewritten + " секторів. Завершені пакети збережено, BMD не видалено.");
+                report.Errors.Add("Cancelled after " + rewritten + " sectors. Finished batches were saved; BMDs were not deleted.");
                 return report;
             }
 
             if (!report.Ready)
             {
-                report.Errors.Add("Записано секторів: " + rewritten + " з " + report.Sectors +
-                    ". Невдалі сектори і BMD не змінено.");
+                report.Errors.Add("Written sectors: " + rewritten + " of " + report.Sectors +
+                    ". Failed sectors and BMDs were not changed.");
                 return report;
             }
 
@@ -194,7 +194,7 @@ namespace SilverEcho.ForsakenWorld.Editor
                     {
                         report.Ready = false;
                         report.Errors.Add((string.IsNullOrEmpty(instance.BmdPath) ? instance.Name : instance.BmdPath) +
-                            ": " + (string.IsNullOrEmpty(exported.Error) ? "FBX або текстури не готові." : exported.Error));
+                            ": " + (string.IsNullOrEmpty(exported.Error) ? "FBX or textures are not ready." : exported.Error));
                     }
                 }
             }

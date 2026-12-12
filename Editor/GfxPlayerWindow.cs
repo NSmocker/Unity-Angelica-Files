@@ -44,7 +44,7 @@ namespace SilverEcho.ForsakenWorld.Editor
             RefreshTargets();
             EditorGUILayout.LabelField(
                 targets.Count == 0
-                    ? "Keine GFX in der Szene"
+                    ? "No GFX in the scene"
                     : targets.Count + " GFX",
                 EditorStyles.boldLabel);
 
@@ -58,7 +58,7 @@ namespace SilverEcho.ForsakenWorld.Editor
             }
 
             EditorGUI.BeginChangeCheck();
-            var next = EditorGUILayout.Slider("Zeit (ms)", sliderMs, 0f, lengthMs);
+            var next = EditorGUILayout.Slider("Time (ms)", sliderMs, 0f, lengthMs);
             if (EditorGUI.EndChangeCheck())
             {
                 if (!dragging)

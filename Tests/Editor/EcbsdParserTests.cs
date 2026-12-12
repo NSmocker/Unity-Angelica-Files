@@ -206,8 +206,8 @@ namespace SilverEcho.ForsakenWorld.Tests
             Assert.AreEqual(0, document.GrassAreas[0].DataIndex);
             Assert.AreEqual(1, document.WaterAreas.Count);
             Assert.AreEqual(99u, document.WaterAreas[0].Id);
-            Assert.IsTrue(document.Warnings.Exists(w => w.Contains("vertauscht")));
-            Assert.IsFalse(document.Warnings.Exists(w => w.Contains("abgeschnitten") || w.Contains("Version 0x")));
+            Assert.IsTrue(document.Warnings.Exists(w => w.Contains("swapped")));
+            Assert.IsFalse(document.Warnings.Exists(w => w.Contains("truncated") || w.Contains("version 0x")));
         }
 
         [Test]
@@ -249,7 +249,7 @@ namespace SilverEcho.ForsakenWorld.Tests
                 new Dictionary<uint, uint> { { 9u, (uint)grassOff } });
 
             Assert.AreEqual(0, document.GrassAreas.Count);
-            Assert.IsTrue(document.Warnings.Exists(w => w.Contains("zeigt auf Wasser")));
+            Assert.IsTrue(document.Warnings.Exists(w => w.Contains("points to water")));
         }
 
         private static byte[] BuildGrassWaterBsd(int waterIndex, int grassIndex, out int waterOff, out int grassOff)
